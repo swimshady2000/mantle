@@ -118,8 +118,19 @@ export function scheduleDuck(g: DuckGraph, state: DuckState, now: number): void 
   }
 }
 
+/**
+ * Spotify: the player keeps its own volume/mute state and is Widevine, so
+ * element-level muting isn't reliable there. Mute the whole tab from the
+ * service worker instead; it can't be overridden by the page, and the user's
+ * own volume is untouched. (Phase 2 tabCapture brings beat-keep here too.)
+ */
+function usesTabMute(): boolean {
+  return location.hostname === 'open.spotify.com';
+}
+
 export class MuteController {
   private reasons = new Map<string, DuckStyle>();
+  private tabMuted = false;
   private graph: DuckGraph | null = null;
   private webAudioTried = false;
   private weMuted = false;
@@ -138,8 +149,8 @@ export class MuteController {
     return this.reasons.size > 0;
   }
 
-  get path(): 'gain' | 'muted' | 'idle' {
-    return this.graph ? 'gain' : this.weMuted ? 'muted' : 'idle';
+  get path(): 'gain' | 'muted' | 'tab' | 'idle' {
+    return this.graph ? 'gain' : this.tabMuted ? 'tab' : this.weMuted ? 'muted' : 'idle';
   }
 
   has(reason: string): boolean {
@@ -175,8 +186,15 @@ export class MuteController {
 
   private apply(state: DuckState): void {
     this.state = state;
-    const graph = this.ensureGraph();
     const mute = state !== 'normal';
+    if (usesTabMute()) {
+      if (mute) this.video.setAttribute('data-aegis-ducked', 'tab');
+      else this.video.removeAttribute('data-aegis-ducked');
+      this.tabMuted = mute;
+      void chrome.runtime.sendMessage({ t: 'tabMute', muted: mute }).catch(() => undefined);
+      return;
+    }
+    const graph = this.ensureGraph();
     // Observable state for the debug overlay and the e2e suite.
     if (mute) {
       this.video.setAttribute('data-aegis-ducked', graph ? 'gain' : 'muted');

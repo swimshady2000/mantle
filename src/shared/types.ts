@@ -217,7 +217,8 @@ export type RuntimeRequest =
   | { t: 'getPerf' }
   | { t: 'lyricsLookup'; artist: string; track: string; durationSec: number }
   | { t: 'musicStatus'; status: MusicStatus | null }
-  | { t: 'sponsorSegments'; videoId: string };
+  | { t: 'sponsorSegments'; videoId: string }
+  | { t: 'tabMute'; muted: boolean };
 
 /** SponsorBlock segment in seconds. */
 export interface SponsorSegment {

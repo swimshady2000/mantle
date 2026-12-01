@@ -138,24 +138,59 @@ export function installCaptionSniffer(): void {
  */
 function installDetachedMediaRegistry(): void {
   if (location.hostname !== 'open.spotify.com' && location.hostname !== 'music.youtube.com') return;
-  const origPlay = HTMLMediaElement.prototype.play;
-  HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+  const park = (el: HTMLMediaElement) => {
     try {
-      if (!this.isConnected && document.documentElement) {
-        let holder = document.getElementById('__aegis_media');
-        if (!holder) {
-          holder = document.createElement('div');
-          holder.id = '__aegis_media';
-          holder.hidden = true;
-          document.documentElement.appendChild(holder);
-        }
-        holder.appendChild(this);
+      if (el.isConnected || !document.documentElement) return;
+      let holder = document.getElementById('__aegis_media');
+      if (!holder) {
+        holder = document.createElement('div');
+        holder.id = '__aegis_media';
+        holder.hidden = true;
+        document.documentElement.appendChild(holder);
       }
+      holder.appendChild(el);
     } catch {
       /* never break playback */
     }
+  };
+  // Every way a player can start audio: play(), autoplay after load(), or a src/srcObject change.
+  const origPlay = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+    park(this);
     return origPlay.call(this);
   };
+  const origLoad = HTMLMediaElement.prototype.load;
+  HTMLMediaElement.prototype.load = function (this: HTMLMediaElement) {
+    park(this);
+    return origLoad.call(this);
+  };
+  for (const prop of ['src', 'srcObject'] as const) {
+    const desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, prop);
+    if (!desc?.set) continue;
+    Object.defineProperty(HTMLMediaElement.prototype, prop, {
+      ...desc,
+      set(this: HTMLMediaElement, v: unknown) {
+        desc.set!.call(this, v);
+        park(this);
+      },
+    });
+  }
+  // new Audio(...)
+  const OrigAudio = window.Audio;
+  const PatchedAudio = function (this: unknown, src?: string) {
+    const el = new OrigAudio(src);
+    queueMicrotask(() => park(el));
+    return el;
+  } as unknown as typeof Audio;
+  PatchedAudio.prototype = OrigAudio.prototype;
+  window.Audio = PatchedAudio;
+  // Media elements created but not yet started: park them once the document exists.
+  const origCreate = Document.prototype.createElement;
+  Document.prototype.createElement = function (this: Document, tag: string, opts?: ElementCreationOptions) {
+    const el = origCreate.call(this, tag, opts);
+    if (el instanceof HTMLMediaElement) queueMicrotask(() => park(el));
+    return el;
+  } as typeof Document.prototype.createElement;
 }
 
 /**

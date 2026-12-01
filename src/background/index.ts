@@ -298,6 +298,16 @@ async function handleRequest(req: RuntimeRequest, sender: chrome.runtime.Message
       }
       return { ok: true, data: true };
     }
+    case 'tabMute': {
+      const tabId = sender.tab?.id;
+      if (tabId == null) return { ok: false, error: 'no_tab' };
+      const tab = await chrome.tabs.get(tabId);
+      const ours = tab.mutedInfo?.reason === 'extension' && tab.mutedInfo.extensionId === chrome.runtime.id;
+      if (req.muted && !tab.mutedInfo?.muted) await chrome.tabs.update(tabId, { muted: true });
+      // Only lift a mute we set: never unmute a tab the user muted.
+      else if (!req.muted && ours) await chrome.tabs.update(tabId, { muted: false });
+      return { ok: true, data: true };
+    }
     case 'sponsorSegments': {
       const settings = await loadSettings();
       if (!settings.commercialShield || !settings.sponsorBlock) return { ok: true, data: [] };
@@ -307,7 +317,7 @@ async function handleRequest(req: RuntimeRequest, sender: chrome.runtime.Message
 }
 
 /** One-shot requests content scripts may make; everything else is extension pages only. */
-const CONTENT_ALLOWED = new Set<RuntimeRequest['t']>(['peekAllowed', 'getPerf', 'lyricsLookup', 'musicStatus', 'sponsorSegments']);
+const CONTENT_ALLOWED = new Set<RuntimeRequest['t']>(['peekAllowed', 'getPerf', 'lyricsLookup', 'musicStatus', 'sponsorSegments', 'tabMute']);
 
 chrome.runtime.onMessage.addListener((req: RuntimeRequest, sender, sendResponse) => {
   // PIN and settings changes only from our own extension pages, never content scripts.

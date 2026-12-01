@@ -161,6 +161,8 @@ try {
   if (existsSync(join(fixtures, 'clip.webm'))) {
     const { runMediaChecks } = await import('./media-checks.mjs');
     await runMediaChecks(context, base, check);
+    const { runSpotifyChecks } = await import('./media-checks.mjs');
+    await runSpotifyChecks(context, fixtures, check);
     const { dspChecks } = await import('./dsp-checks.mjs');
     await dspChecks(context, check);
     const { runAdsChecks } = await import('./ads-checks.mjs');

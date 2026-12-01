@@ -1,0 +1,15 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>spotify-like fixture</title></head>
+<body>
+  <div data-testid="now-playing-widget"><a href="/track/abc123">Song</a></div>
+  <div data-testid="playback-duration">0:11</div>
+  <div data-testid="lyrics-line">Oh my God, here we go</div>
+  <script>
+    // Like Spotify: a detached media element that is never put in the page.
+    const player = document.createElement('video');
+    player.src = '/clip.webm';
+    window.__player = player;
+    navigator.mediaSession.metadata = new MediaMetadata({ title: 'Song - Remastered 2011', artist: 'Band' });
+    fetch('/color-lyrics/v2/track/abc123/image/x?format=json').then((r) => r.text()).then(() => (window.__lyrics = true));
+  </script>
+</body></html>

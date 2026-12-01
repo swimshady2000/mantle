@@ -81,7 +81,7 @@ export class DebugOverlay {
       `ram      ML host heap ${p?.heapMb ?? '–'} MB`,
       `video    ${v.videos} guarded · ${v.blocked} blacked out`,
       `captions ${a.tracks} track(s) · ${a.granularity} timing · ${a.intervals} mute windows`,
-      `mute     ${a.muting ? 'ON' : 'off'} via ${a.path}${a.nextMuteInMs != null ? ` · next in ${(a.nextMuteInMs / 1000).toFixed(1)} s` : ''}`,
+      `mute     ${a.muting ? 'ON' : 'off'} via ${a.path} · ${a.media} media el.${a.nextMuteInMs != null ? ` · next in ${(a.nextMuteInMs / 1000).toFixed(1)} s` : ''}`,
       ...(a.musicLabel || a.music
         ? [
             `music    ${a.music ?? 'detecting'} · sources: ${a.musicSources || 'none'}${a.introOffsetMs != null ? ` · intro +${(a.introOffsetMs / 1000).toFixed(1)} s` : ''}`,

@@ -152,3 +152,54 @@ export async function runMediaChecks(context, base, check) {
   }
   await setSettings(context, { mode: 'strict', musicMode: 'auto' });
 }
+
+/** Spotify path: detached player, color-lyrics sniffing, tab-level mute. Served as open.spotify.com. */
+export async function runSpotifyChecks(context, fixtures, check) {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  await context.route('https://open.spotify.com/**', (route) => {
+    const u = new URL(route.request().url());
+    const file = u.pathname.startsWith('/track/') ? 'spotify.html' : u.pathname.slice(1);
+    const type = file.endsWith('.html') ? 'text/html' : file.endsWith('.webm') ? 'video/webm' : 'application/json';
+    let body;
+    try {
+      body = readFileSync(join(fixtures, file));
+    } catch {
+      return route.fulfill({ status: 404, body: '' });
+    }
+    route.fulfill({ status: 200, contentType: type, body });
+  });
+  const page = await context.newPage();
+  await page.goto('https://open.spotify.com/track/abc123');
+  await page.waitForFunction(() => window.__lyrics && window.__player.readyState >= 3, null, { timeout: 10_000 });
+  await page.waitForTimeout(1500);
+  const sw = context.serviceWorkers()[0];
+  const samples = await page.evaluate(async () => {
+    const v = window.__player;
+    v.currentTime = 1.0;
+    await v.play();
+    const out = [];
+    await new Promise((resolve) => {
+      const step = () => {
+        out.push({ t: v.currentTime, path: v.getAttribute('data-aegis-ducked'), parked: v.isConnected });
+        if (v.currentTime >= 3.8) resolve();
+        else requestAnimationFrame(step);
+      };
+      step();
+    });
+    v.pause();
+    return out;
+  });
+  check('spotify: detached player is found', samples.every((s) => s.parked));
+  const during = samples.filter((s) => s.t > 2.0 && s.t < 2.75); // "Oh my God" ≈ 1.9–2.83 s
+  const outside = samples.filter((s) => s.t < 1.7 || s.t > 3.3);
+  check('spotify: "oh my God" line muted via tab mute', during.length > 5 && during.every((s) => s.path === 'tab'), `${during.filter((s) => s.path === 'tab').length}/${during.length} frames`);
+  check('spotify: audible outside the line', outside.length > 5 && outside.every((s) => !s.path));
+  // The tab itself really got muted and unmuted by the extension.
+  const tabMuted = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'https://open.spotify.com/*' }))[0]?.mutedInfo);
+  check('spotify: tab unmuted again afterwards', tabMuted && !tabMuted.muted, JSON.stringify(tabMuted));
+  const redacted = await page.evaluate(() => document.querySelector('[data-testid="lyrics-line"]').textContent);
+  check('spotify: lyrics panel scrubbed', redacted.includes('••••'), redacted);
+  await page.close();
+  await context.unroute('https://open.spotify.com/**');
+}

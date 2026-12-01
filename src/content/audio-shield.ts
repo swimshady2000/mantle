@@ -9,6 +9,8 @@ import { muteControllerFor, type DuckStyle } from './mute-controller';
 
 /** Start ducking slightly before the padded window so the 15 ms ramp has finished. */
 const LEAD_MS = 30;
+/** Tab-level muting (Spotify) goes through the service worker: start earlier. */
+const TAB_MUTE_LEAD_MS = 150;
 export const CAPTION_SELECTORS = [
   '.ytp-caption-segment',
   '.captions-text',
@@ -48,7 +50,8 @@ export interface AudioDebugStats {
   tracks: number;
   granularity: 'word' | 'cue' | 'none';
   muting: boolean;
-  path: 'gain' | 'muted' | 'idle';
+  path: 'gain' | 'muted' | 'tab' | 'idle';
+  media: number;
   nextMuteInMs: number | null;
   /** How late (ms) the mute engaged relative to the padded window start, for natural crossings. */
   syncSamples: number;
@@ -162,6 +165,7 @@ export class AudioShield {
       syncMeanMs: s.length ? Math.round((s.reduce((a, b) => a + b, 0) / s.length) * 10) / 10 : 0,
       syncMaxMs: s.length ? Math.round(Math.max(...s) * 10) / 10 : 0,
       lastMatched: this.lastMatched,
+      media: document.querySelectorAll('video, audio').length,
       music: this.musicStatus,
       introOffsetMs: this.introOffsetMs,
       musicLabel: this.music.active ? (this.music.label ?? null) : null,
@@ -321,15 +325,16 @@ export class AudioShield {
       this.lastT = -1;
     }
     const t = video.currentTime * 1000;
-    const idx = findActiveInterval(this.intervals, t, LEAD_MS);
+    const lead = location.hostname === 'open.spotify.com' ? TAB_MUTE_LEAD_MS : LEAD_MS;
+    const idx = findActiveInterval(this.intervals, t, lead);
     muteControllerFor(video).set('caption', idx >= 0, this.duckStyle());
     if (idx >= 0 && idx !== this.activeIdx) {
       const iv = this.intervals[idx]!;
       this.lastMatched = iv.matchedText;
       this.link.stat('wordsMuted', Math.max(1, iv.matchedText.split(', ').length));
       // A natural crossing (not a seek): measure how late we engaged.
-      if (this.lastT >= 0 && this.lastT < iv.startMs - LEAD_MS && t - this.lastT < 250) {
-        this.syncSamples.push(t - (iv.startMs - LEAD_MS));
+      if (this.lastT >= 0 && this.lastT < iv.startMs - lead && t - this.lastT < 250) {
+        this.syncSamples.push(t - (iv.startMs - lead));
         if (this.syncSamples.length > 100) this.syncSamples.shift();
       }
     }
