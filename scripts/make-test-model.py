@@ -3,7 +3,7 @@
 Builds a tiny *synthetic* 4-class ONNX "classifier" for pipeline tests.
 
 It is NOT a content model: it scores images purely by average colour
-(mostly green -> safe, mostly red -> explicit_nudity). It exists so the
+(green/black/grey -> safe, mostly red -> explicit_nudity). It exists so the
 end-to-end test and local development can exercise the whole
 fetch -> decode -> tensor -> ONNX -> verdict pipeline without downloading
 real weights. Use `npm run model:download` for a real model.
@@ -31,13 +31,14 @@ SIZE = 224
 W = np.array(
     [
         # safe  explicit  suggestive  gore
-        [0.0, 5.0, 0.0, 0.0],  # r
+        [-5.0, 5.0, 0.0, 0.0],  # r
         [5.0, -5.0, 0.0, 0.0],  # g
         [0.0, 0.0, 0.0, 0.0],  # b
     ],
     dtype=np.float32,
 )
-B = np.array([0.0, 0.0, -3.0, -3.0], dtype=np.float32)
+# +3 on safe keeps black/grey frames (e.g. DRM read-backs) safe, like a real model.
+B = np.array([3.0, 0.0, -3.0, -3.0], dtype=np.float32)
 
 graph = helper.make_graph(
     nodes=[

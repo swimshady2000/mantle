@@ -23,6 +23,15 @@ async function sample(page, untilS) {
   }, untilS);
 }
 
+export async function setSettings(context, patch) {
+  const sw = context.serviceWorkers()[0];
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${new URL(sw.url()).host}/popup.html`);
+  const res = await page.evaluate((p) => chrome.runtime.sendMessage({ t: 'updateSettings', patch: p }), patch);
+  await page.close();
+  return res;
+}
+
 function window_(samples, from, to) {
   return samples.filter((s) => s.t >= from && s.t <= to);
 }
@@ -33,6 +42,17 @@ export async function runMediaChecks(context, base, check) {
     ['sniffed fetch() captions', 'media-fetch.html'],
     ['cross-origin media (muted fallback)', 'media-track.html?xo=1'],
   ]) {
+    if (path.includes('xo')) {
+      // Strict mode can't inspect cross-origin frames, so it must keep the video covered.
+      const strictPage = await context.newPage();
+      await strictPage.goto(`${base}/${path}`);
+      const covered = await strictPage
+        .waitForFunction(() => document.getElementById('v').getAttribute('data-aegis-video') === 'blocked', null, { timeout: 10_000 })
+        .then(() => true, () => false);
+      check('strict: uninspectable cross-origin video stays covered', covered);
+      await strictPage.close();
+      await setSettings(context, { mode: 'smooth' });
+    }
     const page = await context.newPage();
     await page.goto(`${base}/${path}`);
     await page.waitForFunction(() => document.getElementById('v').readyState >= 3, null, { timeout: 10_000 });
@@ -50,7 +70,7 @@ export async function runMediaChecks(context, base, check) {
     check(
       `${name}: audible before and after`,
       before.length > 5 && after.length > 5 && [...before, ...after].every((s) => !s.muted),
-      `${[...before, ...after].filter((s) => s.muted).length} stray muted frames`,
+      `${[...before, ...after].filter((s) => s.muted).length} stray muted frames; video states: ${[...new Set(samples.map((s) => `${s.state}/${s.path}`))].join(' ')}`,
     );
     if (name.startsWith('cross-origin')) {
       check('cross-origin media used video.muted, not Web Audio', samples.some((x) => x.path === 'muted') && !samples.some((x) => x.path === 'gain'));
@@ -60,6 +80,7 @@ export async function runMediaChecks(context, base, check) {
       check('<track> cue text redacted on screen', cueText.includes('••••') && !/shit/i.test(cueText), cueText);
     }
     await page.close();
+    if (path.includes('xo')) await setSettings(context, { mode: 'strict' });
   }
 
   // ---- Milestone 3: video frame shield ----

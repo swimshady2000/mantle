@@ -122,9 +122,14 @@ async function onContentMessage(port: chrome.runtime.Port, prefix: string, m: Co
     }
     case 'captureFrame': {
       const gid = `${prefix}|${m.jobId}`;
-      const windowId = port.sender?.tab?.windowId;
+      const tabId = port.sender?.tab?.id;
+      // captureVisibleTab grabs whatever tab is active in the window, so only
+      // honour requests from the tab the user is actually looking at.
+      const tab = tabId == null ? null : await chrome.tabs.get(tabId).catch(() => null);
       const dataUrl =
-        windowId == null ? null : await captureVideoFrame(windowId, m.rect).catch(() => null);
+        tab?.active && port.sender?.frameId === 0
+          ? await captureVideoFrame(tab.windowId, m.rect).catch(() => null)
+          : null;
       if (!dataUrl) {
         port.postMessage({ t: 'result', jobId: m.jobId, result: { ok: false, error: 'fetch_failed' } } satisfies BgToContent);
         return;
@@ -277,7 +282,7 @@ async function handleRequest(req: RuntimeRequest): Promise<RuntimeResponse> {
 
 chrome.runtime.onMessage.addListener((req: RuntimeRequest, sender, sendResponse) => {
   // PIN and settings changes only from our own extension pages, never content scripts.
-  const fromExtensionPage = !sender.tab && sender.id === chrome.runtime.id;
+  const fromExtensionPage = sender.id === chrome.runtime.id && (sender.url ?? '').startsWith(chrome.runtime.getURL(''));
   if (!fromExtensionPage && req.t !== 'peekAllowed' && req.t !== 'getPerf') {
     sendResponse({ ok: false, error: 'forbidden' });
     return false;

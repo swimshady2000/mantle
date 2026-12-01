@@ -1,9 +1,11 @@
 import { DEFAULT_SETTINGS, isHostAllowlisted, loadSettings, onSettingsChanged } from '../shared/settings';
 import type { Settings } from '../shared/types';
-import { CHANNEL } from './bridge';
+import { CHANNEL, isBridgeMessage } from './bridge';
 import { AudioShield } from './audio-shield';
 import { ImageShield } from './image-shield';
 import { BackgroundLink } from './link';
+import { parseTimelineEvents, timelineMuteIntervals } from './timeline';
+import { VideoShield } from './video-shield';
 
 function isActive(s: Settings): boolean {
   return s.enabled && !isHostAllowlisted(s, location.hostname);
@@ -25,6 +27,17 @@ async function main(): Promise<void> {
   images.start();
   const audio = new AudioShield(link, DEFAULT_SETTINGS);
   audio.start();
+  const video = new VideoShield(link, DEFAULT_SETTINGS);
+  video.start();
+
+  // DRM timeline hook: Part 2 will fetch these from the index API; for now a
+  // page or dev tool can post { channel, kind: 'timeline', events }.
+  window.addEventListener('message', (e) => {
+    if (e.source !== window || !isBridgeMessage(e.data) || e.data.kind !== 'timeline') return;
+    const events = parseTimelineEvents(e.data.events);
+    video.setTimeline(events);
+    audio.setExternalIntervals(timelineMuteIntervals(events));
+  });
 
   document.addEventListener(
     `${CHANNEL}:shadow`,
@@ -41,6 +54,8 @@ async function main(): Promise<void> {
   images.setActive(isActive(settings));
   audio.updateSettings(settings);
   audio.setActive(isActive(settings));
+  video.updateSettings(settings);
+  video.setActive(isActive(settings));
 
   onSettingsChanged((s) => {
     settings = s;
@@ -49,6 +64,8 @@ async function main(): Promise<void> {
     images.setActive(isActive(s));
     audio.updateSettings(s);
     audio.setActive(isActive(s));
+    video.updateSettings(s);
+    video.setActive(isActive(s));
   });
 }
 
