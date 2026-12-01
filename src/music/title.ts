@@ -42,3 +42,16 @@ export function sanitizeTitle(rawTitle: string, channelName = ''): TrackMeta {
   }
   return { artist: cleanChannelName(channelName), track: tidy(stripFeat(t)) };
 }
+
+/**
+ * Music sites (Spotify, YouTube Music) already give a clean track title, so
+ * don't split on " - ": that would turn "Song - Remastered 2011" into
+ * artist "Song". Only drop version suffixes, noise brackets and features.
+ */
+export function cleanTrackName(title: string): string {
+  const t = title
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\(([^)]*)\)/g, (m, inner: string) => (NOISE.test(inner) ? ' ' : m))
+    .replace(/\s+[-–—]\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|live|mono|stereo|single version|album version|radio edit|explicit|bonus track|demo)\b.*$/i, '');
+  return tidy(stripFeat(t));
+}

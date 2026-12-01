@@ -37,6 +37,10 @@ const ALL_REDACT_SELECTORS = `${CAPTION_SELECTORS},${LYRIC_SELECTORS}`;
 export interface MusicContext {
   active: boolean;
   lrc: LrcCandidate | null;
+  /** Spotify: the playing track, so lyrics fetched for other tracks are ignored. */
+  trackId?: string | null;
+  /** Human-readable "artist – title · lookup result" for the debug overlay. */
+  label?: string;
 }
 
 export interface AudioDebugStats {
@@ -53,6 +57,8 @@ export interface AudioDebugStats {
   lastMatched: string | null;
   music: MusicStatus | null;
   introOffsetMs: number | null;
+  musicLabel: string | null;
+  musicSources: string;
 }
 
 /** SPEC.md Module D — caption-driven, frame-accurate muting and on-screen redaction. */
@@ -69,6 +75,7 @@ export class AudioShield {
   private music: MusicContext = { active: false, lrc: null };
   private musicStatus: MusicStatus | null = null;
   private introOffsetMs: number | null = null;
+  private musicSources = '';
   /** Called whenever the radio-edit status changes (null = not a music page). */
   onMusicStatus: ((s: MusicStatus | null) => void) | null = null;
   private syncSamples: number[] = [];
@@ -157,6 +164,8 @@ export class AudioShield {
       lastMatched: this.lastMatched,
       music: this.musicStatus,
       introOffsetMs: this.introOffsetMs,
+      musicLabel: this.music.active ? (this.music.label ?? null) : null,
+      musicSources: this.musicSources,
     };
   }
 
@@ -165,6 +174,7 @@ export class AudioShield {
   // ---------------------------------------------------------------------
 
   private addTrack(key: string, track: CaptionTrack): void {
+    this.tracks.delete(key); // re-insert so the newest track is last
     this.tracks.set(key, track);
     this.rebuild();
     this.ensureRedactor();
@@ -176,7 +186,9 @@ export class AudioShield {
     let status: MusicStatus | null = null;
     this.introOffsetMs = null;
     if (this.music.active) {
+      tracks = this.currentPlatformLyrics(tracks);
       const res = resolveMusicSources(tracks, this.music.lrc, this.settings.mode);
+      this.musicSources = res.tracks.map((t) => `${t.format}${t.lyrics ? '' : ' captions'}`).join(' + ') || 'none';
       tracks = res.tracks;
       status = res.status;
       this.introOffsetMs = res.introOffsetMs;
@@ -189,6 +201,18 @@ export class AudioShield {
     this.intervals = mergeIntervals(all);
     this.activeIdx = -1;
     if (this.intervals.length) this.kick();
+  }
+
+  /**
+   * Music players keep lyrics for several songs around (Spotify prefetches).
+   * Keep only the playing track's: matched by id when known, else the newest.
+   */
+  private currentPlatformLyrics(tracks: CaptionTrack[]): CaptionTrack[] {
+    const platform = tracks.filter((t) => t.source === 'platform-lyrics');
+    if (platform.length <= 1 && !this.music.trackId) return tracks;
+    const id = this.music.trackId;
+    const keep = id ? platform.filter((t) => t.sourceUrl?.includes(id)) : platform.slice(-1);
+    return tracks.filter((t) => t.source !== 'platform-lyrics' || keep.includes(t));
   }
 
   private checkPage(): void {
@@ -359,6 +383,9 @@ export class AudioShield {
 function pageKeyOf(href: string): string {
   try {
     const u = new URL(href);
+    // Spotify keeps playing across in-app navigation (e.g. opening /lyrics):
+    // the page isn't the unit there, the track is (see currentPlatformLyrics).
+    if (u.hostname === 'open.spotify.com') return u.origin;
     const v = u.searchParams.get('v');
     return `${u.origin}${u.pathname}${v ? `?v=${v}` : ''}`;
   } catch {

@@ -82,6 +82,12 @@ export class DebugOverlay {
       `video    ${v.videos} guarded · ${v.blocked} blacked out`,
       `captions ${a.tracks} track(s) · ${a.granularity} timing · ${a.intervals} mute windows`,
       `mute     ${a.muting ? 'ON' : 'off'} via ${a.path}${a.nextMuteInMs != null ? ` · next in ${(a.nextMuteInMs / 1000).toFixed(1)} s` : ''}`,
+      ...(a.musicLabel || a.music
+        ? [
+            `music    ${a.music ?? 'detecting'} · sources: ${a.musicSources || 'none'}${a.introOffsetMs != null ? ` · intro +${(a.introOffsetMs / 1000).toFixed(1)} s` : ''}`,
+            `track    ${a.musicLabel ?? 'no title/length yet'}`,
+          ]
+        : []),
       `sync     ${a.syncSamples ? `${a.syncMeanMs} ms mean · ${a.syncMaxMs} ms worst late (n=${a.syncSamples})` : 'no crossings yet'}`,
     ];
     // textContent only: pages with Trusted Types (e.g. YouTube) reject innerHTML.

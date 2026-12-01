@@ -5,7 +5,7 @@ import { resolveIntervals } from '../src/audio/resolver';
 import { pickSearchResult } from '../src/background/lyrics';
 import { computeIntroOffset } from '../src/music/align';
 import { parseLrc, parseSpotifyLyrics, parseYtmLyrics } from '../src/music/lyrics-parsers';
-import { sanitizeTitle } from '../src/music/title';
+import { cleanTrackName, sanitizeTitle } from '../src/music/title';
 import { resolveMusicSources } from '../src/music/waterfall';
 import type { CaptionTrack } from '../src/shared/types';
 
@@ -23,6 +23,17 @@ describe('title sanitizer', () => {
   ])('%s', (title, channel, artist, track) => {
     expect(sanitizeTitle(title, channel)).toEqual({ artist, track });
   });
+});
+
+describe('music-site track names (Spotify / YouTube Music)', () => {
+  it.each([
+    ['Here Comes the Sun - Remastered 2019', 'Here Comes the Sun'],
+    ['Song - Live at Wembley', 'Song'],
+    ['Twenty-One - Single Version', 'Twenty-One'],
+    ['Big Hit (feat. Someone)', 'Big Hit'],
+    ['Tune (Remix)', 'Tune (Remix)'],
+    ['Hyphen - Ated Title', 'Hyphen - Ated Title'],
+  ])('%s', (title, track) => expect(cleanTrackName(title)).toBe(track));
 });
 
 describe('lyrics parsers', () => {
