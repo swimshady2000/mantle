@@ -1,6 +1,7 @@
 import { DEFAULT_SETTINGS, isHostAllowlisted, loadSettings, onSettingsChanged } from '../shared/settings';
 import type { Settings } from '../shared/types';
 import { CHANNEL, isBridgeMessage } from './bridge';
+import { DebugOverlay } from './debug-overlay';
 import { AudioShield } from './audio-shield';
 import { ImageShield } from './image-shield';
 import { BackgroundLink } from './link';
@@ -56,6 +57,13 @@ async function main(): Promise<void> {
   audio.setActive(isActive(settings));
   video.updateSettings(settings);
   video.setActive(isActive(settings));
+  const debug = new DebugOverlay(link, audio, video);
+  const showDebug = (s: Settings) => {
+    const go = () => debug.setVisible(s.debugOverlay);
+    if (document.body) go();
+    else document.addEventListener('DOMContentLoaded', go, { once: true });
+  };
+  showDebug(settings);
 
   onSettingsChanged((s) => {
     settings = s;
@@ -66,6 +74,7 @@ async function main(): Promise<void> {
     audio.setActive(isActive(s));
     video.updateSettings(s);
     video.setActive(isActive(s));
+    showDebug(s);
   });
 }
 
