@@ -98,5 +98,5 @@ Real-device budgets (Surface Laptop 5, Iris Xe) still need measuring on that har
 - Closed shadow roots and canvas-drawn images are not inspected. Animated GIFs are judged on their first frame.
 - Blocked images are plain black. A shield icon via CSS `content:` was dropped because strict-CSP sites block it and Chrome then paints the original image.
 - Module J was tested against fixtures, not live Spotify, YouTube Music or LRCLIB (the build container can't reach them). Their endpoints and DOM change often; parsers and selectors live in `src/music/lyrics-parsers.ts` and `src/content/audio-shield.ts`.
-- Spotify always uses the `muted` drop-out (no beat-keep) until Phase 2 adds `tabCapture`. Spotify only fetches synced lyrics when its lyrics view has been opened at least once.
+- Spotify always uses the `muted` drop-out (no beat-keep) until Phase 2 adds `tabCapture`. Spotify may only fetch its synced lyrics once the lyrics view has been opened; until then LRCLIB is the source.
 - Commercial Shield's site adapters are from the spec and public selectors; they haven't been run against live Hulu, Peacock, Paramount+, Prime or Twitch ad breaks. SCTE-35 timing assumes the player puts the first loaded segment at t=0 (hls.js, shaka, dash.js do). Scorebug Lock needs readable pixels, so it doesn't work on DRM or cross-origin video yet.
