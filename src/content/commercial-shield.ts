@@ -251,7 +251,11 @@ export class CommercialShield {
 
   private runScorebug(video: HTMLMediaElement, now: number): void {
     if (!(video instanceof HTMLVideoElement) || video.paused) return;
-    if (now - this.sbLastAt < SCOREBUG_MS) return;
+    // 2 Hz while watching the game (SPEC_ADS); 4 Hz while calibrating (12 frames in a
+    // 3 s manual lock); every tick during a break, so the game comes back as soon as
+    // the 1 s confirmation hold allows (one 64x24 read per tick is negligible).
+    const gap = this.sbCalibrateUntil ? SCOREBUG_MS / 2 : this.sbLock.state === 'commercial' ? 0 : SCOREBUG_MS;
+    if (now - this.sbLastAt < gap - 20) return;
     this.sbLastAt = now;
     // Live streams calibrate themselves; anything else waits for the HUD button.
     if (!this.sbRef && !this.sbCalibrateUntil && video.duration === Infinity && !this.autoTried.has(video)) {

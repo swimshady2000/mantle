@@ -137,12 +137,17 @@ export function detectScorebug(frames: Uint8ClampedArray[], w = GRID_W, h = GRID
       sq[i]! += l * l;
     }
   }
-  const stable = new Uint8Array(n);
+  const variance = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const m = mean[i]! / frames.length;
-    const v = sq[i]! / frames.length - m * m;
-    stable[i] = v < 40 ? 1 : 0;
+    variance[i] = sq[i]! / frames.length - m * m;
   }
+  // "Still" is relative to how much the footage moves: downscaling averages
+  // grain away, so a fixed threshold misses bars over low-texture footage.
+  const median = [...variance].sort((a, b) => a - b)[n >> 1]!;
+  const threshold = Math.min(40, Math.max(2, median * 0.3));
+  const stable = new Uint8Array(n);
+  for (let i = 0; i < n; i++) stable[i] = variance[i]! < threshold ? 1 : 0;
   // Contrast within the stable mask: local gradient of the mean image.
   const edgy = new Uint8Array(n);
   for (let y = 1; y < h - 1; y++) {

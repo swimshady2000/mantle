@@ -26,7 +26,7 @@ const { chromium } = require('playwright');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
 const fixtures = join(root, 'e2e/fixtures');
-const MIME = { '.html': 'text/html', '.png': 'image/png', '.vtt': 'text/vtt', '.mp4': 'video/mp4', '.webm': 'video/webm', '.json': 'application/json' };
+const MIME = { '.html': 'text/html', '.png': 'image/png', '.vtt': 'text/vtt', '.mp4': 'video/mp4', '.webm': 'video/webm', '.json': 'application/json', '.m3u8': 'application/vnd.apple.mpegurl' };
 
 if (!existsSync(join(dist, 'models/vision.json'))) {
   console.error('dist/models/vision.json missing: run `npm run model:test && npm run build` first');
@@ -163,6 +163,8 @@ try {
     await runMediaChecks(context, base, check);
     const { dspChecks } = await import('./dsp-checks.mjs');
     await dspChecks(context, check);
+    const { runAdsChecks } = await import('./ads-checks.mjs');
+    await runAdsChecks(context, base, fixtures, check);
   }
 } finally {
   await context.close();
