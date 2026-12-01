@@ -9,7 +9,7 @@ import { muteControllerFor, type DuckStyle } from './mute-controller';
 
 /** Start ducking slightly before the padded window so the 15 ms ramp has finished. */
 const LEAD_MS = 30;
-const CAPTION_SELECTORS = [
+export const CAPTION_SELECTORS = [
   '.ytp-caption-segment',
   '.captions-text',
   '.player-timedtext',

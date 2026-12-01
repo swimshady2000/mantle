@@ -26,11 +26,15 @@ interface HlsSegment {
  */
 export class HlsTimeline {
   private starts = new Map<number, number>();
-  private breaks: AdBreak[] = [];
+  private breakList: AdBreak[] = [];
+
+  get breaks(): readonly AdBreak[] {
+    return this.breakList;
+  }
 
   /** Ingest one media playlist; returns every break known so far (merged). */
   ingest(text: string): AdBreak[] {
-    if (!/#EXTINF/.test(text)) return this.breaks; // master playlist
+    if (!/#EXTINF/.test(text)) return this.breakList; // master playlist
     const lines = text.replace(/\r\n?/g, '\n').split('\n');
     let seq = Number(/#EXT-X-MEDIA-SEQUENCE:(\d+)/.exec(text)?.[1] ?? 0);
     const segs: HlsSegment[] = [];
@@ -69,7 +73,7 @@ export class HlsTimeline {
         pendingDuration = 0;
       }
     }
-    if (!segs.length) return this.breaks;
+    if (!segs.length) return this.breakList;
 
     // Anchor: reuse a known segment start, else this is the first playlist (t=0).
     let base: number | undefined;
@@ -109,22 +113,22 @@ export class HlsTimeline {
     }
     if (open) found.push({ startSec: open.start, endSec: open.duration != null ? open.start + open.duration : Infinity, source: 'hls' });
     for (const b of found) this.add(b);
-    return this.breaks;
+    return this.breakList;
   }
 
   private closeOpen(endSec: number): void {
-    for (const b of this.breaks) if (b.endSec === Infinity && b.startSec < endSec) b.endSec = endSec;
+    for (const b of this.breakList) if (b.endSec === Infinity && b.startSec < endSec) b.endSec = endSec;
   }
 
   private add(b: AdBreak): void {
-    const same = this.breaks.find((x) => Math.abs(x.startSec - b.startSec) < 0.5);
+    const same = this.breakList.find((x) => Math.abs(x.startSec - b.startSec) < 0.5);
     if (same) {
       // A later window may close an open break or refine its end.
       if (same.endSec === Infinity || b.endSec !== Infinity) same.endSec = b.endSec;
       return;
     }
-    this.breaks.push(b);
-    this.breaks.sort((a, z) => a.startSec - z.startSec);
+    this.breakList.push(b);
+    this.breakList.sort((a, z) => a.startSec - z.startSec);
   }
 }
 

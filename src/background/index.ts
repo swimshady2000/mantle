@@ -331,3 +331,10 @@ chrome.runtime.onStartup.addListener(() => {
   void loadSettings().then(syncNetworkRules);
   void ensureOffscreenDocument();
 });
+
+// SPEC_ADS: Alt+Shift+A toggles Commercial Shield in the active tab (every frame).
+chrome.commands?.onCommand.addListener(async (command) => {
+  if (command !== 'toggle-commercial-shield') return;
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.id != null) chrome.tabs.sendMessage(tab.id, { t: 'commercialToggle' }).catch(() => undefined);
+});

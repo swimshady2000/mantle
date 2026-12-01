@@ -74,6 +74,22 @@
     </section>
 
     <section>
+      <h2>Commercial Shield</h2>
+      <label class="row"><input type="checkbox" id="commercialShield" /> Mute &amp; cover ads and commercial breaks</label>
+      <div class="sub">
+        <label class="row">Style
+          <select id="commercialStyle">
+            <option value="gameday">Game-day panel + mute</option>
+            <option value="blackout">Blackout + mute</option>
+            <option value="mute-only">Mute only</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="sponsorBlock" /> Also YouTube sponsor reads (SponsorBlock)</label>
+        <p class="muted small">Ads keep playing underneath, so sites don’t see an ad blocker. Alt+Shift+A shields or un-shields the playing video. SponsorBlock gets only a 4-character hash prefix of the video ID.</p>
+      </div>
+    </section>
+
+    <section>
       <h2>Images &amp; video</h2>
       <label class="row"><input type="checkbox" data-filter="nudity" /> Nudity</label>
       <label class="row"><input type="checkbox" data-filter="suggestive" /> Suggestive / modesty</label>

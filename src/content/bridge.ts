@@ -28,7 +28,15 @@ export interface MediaMetaMessage {
   isLive: boolean;
 }
 
-export type BridgeMessage = CaptionPayloadMessage | TimelineMessage | MediaMetaMessage;
+/** HLS / DASH manifest text for SCTE-35 cue sniffing (SPEC_ADS Layer 2). */
+export interface ManifestMessage {
+  channel: typeof CHANNEL;
+  kind: 'manifest';
+  url: string;
+  body: string;
+}
+
+export type BridgeMessage = CaptionPayloadMessage | TimelineMessage | MediaMetaMessage | ManifestMessage;
 
 export function isBridgeMessage(data: unknown): data is BridgeMessage {
   return typeof data === 'object' && data !== null && (data as { channel?: unknown }).channel === CHANNEL;

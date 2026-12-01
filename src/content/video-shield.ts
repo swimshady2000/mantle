@@ -1,4 +1,5 @@
 import { decide, decideOnError } from '../shared/decision';
+import { placeOver } from './overlay';
 import type { ScanResult, Settings, TimelineEvent, Verdict, VisionBackend } from '../shared/types';
 import type { BackgroundLink } from './link';
 import { lumaOf, meanLumaDiff } from './luma';
@@ -346,15 +347,7 @@ export class VideoShield {
   }
 
   private placeOverlay(g: Guard, reparent = false): void {
-    const ov = g.overlay!;
-    // In fullscreen only descendants of the fullscreen element are painted.
-    const host = document.fullscreenElement && document.fullscreenElement !== g.video ? document.fullscreenElement : document.documentElement;
-    if (reparent || ov.parentNode !== host) host.appendChild(ov);
-    const r = g.video.getBoundingClientRect();
-    ov.style.left = `${r.left}px`;
-    ov.style.top = `${r.top}px`;
-    ov.style.width = `${r.width}px`;
-    ov.style.height = `${r.height}px`;
+    placeOver(g.overlay!, g.video, reparent);
   }
 
   // ---------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { CHANNEL, type CaptionPayloadMessage, type MediaMetaMessage } from './bridge';
+import { CHANNEL, type CaptionPayloadMessage, type ManifestMessage, type MediaMetaMessage } from './bridge';
 
 /**
  * MAIN-world caption sniffer (SPEC.md Module D.1). Observes fetch/XHR
@@ -11,6 +11,22 @@ const URL_HINT =
 const TYPE_HINT = /text\/vtt|ttml|dfxp|x-subrip|application\/x-subtitle/i;
 const BINARY_TYPE = /^(?:video|audio|image|font)\/|octet-stream|mp2t|mp4|webm|mpegurl/i;
 const MAX_BYTES = 8 * 1024 * 1024;
+
+/** HLS / DASH manifests (SPEC_ADS Layer 2), read-only. Segments are never cloned. */
+const MANIFEST_URL = /\.(?:m3u8|mpd)(?:[?#]|$)/i;
+const MANIFEST_TYPE = /mpegurl|dash\+xml/i;
+const MAX_MANIFEST_BYTES = 2 * 1024 * 1024;
+
+export function isManifestCandidate(url: string, contentType: string): boolean {
+  return MANIFEST_TYPE.test(contentType) || (MANIFEST_URL.test(url) && !/^(?:video|audio)\//i.test(contentType));
+}
+
+function emitManifest(url: string, body: string): void {
+  if (!body || body.length > MAX_MANIFEST_BYTES) return;
+  if (!/#EXTM3U|<MPD[\s>]/.test(body.slice(0, 4000))) return;
+  const msg: ManifestMessage = { channel: CHANNEL, kind: 'manifest', url, body };
+  window.postMessage(msg, location.origin === 'null' ? '*' : location.origin);
+}
 
 /** YouTube Music lyrics arrive inside generic browse/next responses. */
 const YTM_LYRICS_URL = /^https:\/\/music\.youtube\.com\/youtubei\/v1\/(?:browse|next)/;
@@ -53,6 +69,14 @@ export function installCaptionSniffer(): void {
         const url = res.url || (args[0] instanceof Request ? args[0].url : String(args[0]));
         const type = res.headers.get('content-type') ?? '';
         const len = Number(res.headers.get('content-length') ?? 0);
+        if (res.ok && len <= MAX_MANIFEST_BYTES && isManifestCandidate(url, type)) {
+          res
+            .clone()
+            .text()
+            .then((body) => emitManifest(url, body))
+            .catch(() => undefined);
+          return;
+        }
         if (!res.ok || len > MAX_BYTES || !isCaptionCandidate(url, type)) return;
         res
           .clone()
@@ -82,8 +106,15 @@ export function installCaptionSniffer(): void {
       try {
         const url = this.responseURL || urls.get(this) || '';
         const type = this.getResponseHeader('content-type') ?? '';
-        if (this.status < 200 || this.status >= 300 || !isCaptionCandidate(url, type)) return;
+        if (this.status < 200 || this.status >= 300) return;
         const rt = this.responseType;
+        if (isManifestCandidate(url, type)) {
+          if (rt === '' || rt === 'text') emitManifest(url, this.responseText);
+          else if (rt === 'arraybuffer' && this.response) emitManifest(url, new TextDecoder().decode(this.response as ArrayBuffer));
+          else if (rt === 'document' && this.responseXML) emitManifest(url, new XMLSerializer().serializeToString(this.responseXML));
+          return;
+        }
+        if (!isCaptionCandidate(url, type)) return;
         if (rt === '' || rt === 'text') emit(url, type, this.responseText);
         else if (rt === 'json') emit(url, type, JSON.stringify(this.response));
         else if (rt === 'arraybuffer' && this.response) emit(url, type, new TextDecoder().decode(this.response as ArrayBuffer));

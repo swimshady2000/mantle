@@ -151,6 +151,11 @@ function render(): void {
   });
   $('mstyle-help').textContent = s.mode === 'vault' ? 'Vault mode always uses a clean drop-out: side-panned vocals survive vocal removal.' : '';
   $<HTMLInputElement>('lyricsLookup').checked = s.lyricsLookup;
+  $<HTMLInputElement>('commercialShield').checked = s.commercialShield;
+  $<HTMLSelectElement>('commercialStyle').value = s.commercialStyle;
+  $<HTMLSelectElement>('commercialStyle').disabled = !s.commercialShield;
+  $<HTMLInputElement>('sponsorBlock').checked = s.sponsorBlock;
+  $<HTMLInputElement>('sponsorBlock').disabled = !s.commercialShield;
   const pill = $('music-pill');
   const ms = state.musicStatus;
   pill.hidden = !ms;
@@ -213,6 +218,9 @@ function wire(): void {
   document.querySelectorAll<HTMLInputElement>('input[name="mstyle"]').forEach((r) =>
     r.addEventListener('change', () => void update({ musicStyle: r.value as Settings['musicStyle'] })),
   );
+  $<HTMLInputElement>('commercialShield').addEventListener('change', (e) => void update({ commercialShield: (e.target as HTMLInputElement).checked }));
+  $<HTMLSelectElement>('commercialStyle').addEventListener('change', (e) => void update({ commercialStyle: (e.target as HTMLSelectElement).value as Settings['commercialStyle'] }));
+  $<HTMLInputElement>('sponsorBlock').addEventListener('change', (e) => void update({ sponsorBlock: (e.target as HTMLInputElement).checked }));
   $<HTMLInputElement>('lyricsLookup').addEventListener('change', (e) => void update({ lyricsLookup: (e.target as HTMLInputElement).checked }));
   $<HTMLInputElement>('debugOverlay').addEventListener('change', (e) => void update({ debugOverlay: (e.target as HTMLInputElement).checked }));
 
