@@ -1,0 +1,17 @@
+{
+  "id": "blasphemy_christian",
+  "category": "blasphemy",
+  "description": "Taking the Lord's name in vain. `phrases` is always active when blasphemy filtering is on; `strictWords` only in Strict blasphemy mode.",
+  "entries": [
+    "oh my god", "oh my lord", "oh my christ", "my god", "oh god", "good god", "dear god", "god almighty", "oh dear god",
+    "god damn*", "goddamn*", "goddam", "god dammit", "goddammit", "god damnit", "goddamnit", "gd it",
+    "for god's sake", "for gods sake", "for christ's sake", "for christs sake", "for christ sake", "for the love of god",
+    "swear to god", "i swear to god", "honest to god", "god knows", "god help me", "thank god", "god forbid",
+    "jesus christ", "jesus h christ", "jesus h. christ", "jesus fucking christ", "jesus effing christ",
+    "christ almighty", "sweet jesus", "holy jesus", "oh jesus", "jesus god", "jesus mary and joseph",
+    "oh lord", "lord almighty", "good lord", "dear lord", "lordy",
+    "omg", "omfg",
+    "re:j\\*+s(?:us)?"
+  ],
+  "strictWords": ["god", "gods", "jesus", "christ", "lord", "jeez", "geez", "jeezus", "jesus's", "god's", "christ's"]
+}

@@ -1,0 +1,18 @@
+{
+  "id": "profanity_mild",
+  "category": "profanity",
+  "description": "Mild profanity. Word-boundary protected: hello, classic, grass, shell, scrap never match.",
+  "entries": [
+    "damn*", "dammit", "damnit", "dang it", "goddang",
+    "hell", "hells", "hellish", "helluva",
+    "crap*", "crappy",
+    "ass", "asses", "arse", "arses", "asshat*", "smartass*", "dumbass*", "jackass*", "badass*", "kiss my ass",
+    "piss*", "pissed off",
+    "bloody",
+    "bugger*",
+    "bollocks",
+    "screw you", "screw off",
+    "sucks ass",
+    "freaking", "frickin", "friggin*"
+  ]
+}

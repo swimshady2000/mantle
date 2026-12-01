@@ -3,40 +3,91 @@
   "name": "Mantle Shield",
   "short_name": "Mantle",
   "version": "0.1.0",
-  "description": "Local-first content shield: mutes profanity and blasphemy, blacks out explicit images and video. Nothing leaves your device.",
+  "description": "Local-first content shield: mutes profanity and blasphemy, blacks out explicit images and video, cleans up music and covers commercials. Browsing data never leaves your device.",
   "minimum_chrome_version": "116",
-  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "action": {
     "default_title": "Mantle Shield",
     "default_popup": "popup.html",
-    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" }
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
   },
-  "background": { "service_worker": "background.js", "type": "module" },
-  "permissions": ["storage", "offscreen", "declarativeNetRequest"],
-  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "storage",
+    "offscreen",
+    "declarativeNetRequest"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content-main.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content-main.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": true,
       "match_about_blank": true
     },
     {
-      "matches": ["<all_urls>"],
-      "js": ["content.js"],
-      "css": ["content.css"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
       "run_at": "document_start",
       "all_frames": true,
       "match_about_blank": true
     }
   ],
   "declarative_net_request": {
-    "rule_resources": [{ "id": "adult_domains", "enabled": true, "path": "rules/adult_domains.json" }]
+    "rule_resources": [
+      {
+        "id": "adult_domains",
+        "enabled": true,
+        "path": "rules/adult_domains.json"
+      }
+    ]
   },
-  "web_accessible_resources": [{ "resources": ["blocked.html", "blocked.js"], "matches": ["<all_urls>"] }],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "blocked.html",
+        "blocked.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "commands": {
+    "toggle-commercial-shield": {
+      "suggested_key": {
+        "default": "Alt+Shift+A"
+      },
+      "description": "Engage or end Commercial Shield on the playing video"
+    }
   }
 }

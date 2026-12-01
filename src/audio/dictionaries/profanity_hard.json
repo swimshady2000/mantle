@@ -1,0 +1,32 @@
+{
+  "id": "profanity_hard",
+  "category": "profanity",
+  "description": "Strong profanity and slurs, with morphological variants (*) and censored subtitle spellings.",
+  "entries": [
+    "fuck*", "fucks", "fuckin", "fucking", "fucked", "fucker*", "fuckface*", "fuckhead*", "fuckwit*", "fuckboy*", "fuckup*",
+    "motherfuck*", "motherfucker*", "motherfuckin", "motherfucking", "mothafucka*", "muthafucka*",
+    "fck*", "fuk*", "fukk*", "phuck*", "effing", "f-ing", "f'ing",
+    "re:f\\*+(?:k|ck|king|kin|ked|ker|kers|ing|in)?",
+    "re:f[u*]\\*+k(?:ing|in|ed|er|ers|s)?",
+    "re:f-{1,3}k",
+    "shit*", "shitty", "shite", "shithead*", "shithole*", "shitshow*", "bullshit*", "horseshit", "dipshit*", "apeshit", "batshit", "chickenshit",
+    "re:s\\*+t", "re:sh\\*+t(?:ty|ting|s)?", "re:s\\*{2,}(?:ty)?",
+    "bitch*", "bitchy", "bitchin", "sonofabitch", "son of a bitch", "re:b\\*+ch(?:es|ing|y)?", "re:b\\*{3,}",
+    "asshole*", "re:a\\*{2,}(?:hole)?s?", "re:a-hole",
+    "bastard*",
+    "cunt*", "re:c\\*+t",
+    "cock", "cocks", "cocksucker*", "cocksucking",
+    "dick", "dicks", "dickhead*", "dickwad*",
+    "pussy", "pussies",
+    "twat*", "wanker*", "prick", "pricks",
+    "douche*", "douchebag*",
+    "slut*", "whore*",
+    "jizz", "cum", "cumshot*",
+    "tits", "titties",
+    "nigger*", "nigga*", "niggaz", "re:n\\*+(?:gg|g)(?:er|a)s?", "re:n-word",
+    "faggot*", "fag", "fags", "re:f\\*+g(?:got)?s?",
+    "retard", "retards", "retarded",
+    "spic", "spics", "chink", "chinks", "kike", "kikes", "wetback*", "tranny", "trannies", "dyke", "dykes",
+    "re:\\[\\s*_{2,}\\s*\\]"
+  ]
+}

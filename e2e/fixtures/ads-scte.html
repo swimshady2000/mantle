@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>scte fixture</title>
+<style>#wrap { width: 320px; height: 240px; background: #000; }</style></head>
+<body>
+  <div id="wrap"><video id="v" src="clip.webm" width="320" height="240" preload="auto"></video></div>
+  <button id="fs">fullscreen</button>
+  <script>
+    // A VOD HLS playlist with a 2 s SCTE-35 break at 2.0-4.0 s (1 s segments), fetched like hls.js would.
+    fetch('ads.m3u8').then((r) => r.text()).then(() => (window.__manifestLoaded = true));
+    document.getElementById('fs').onclick = () => document.getElementById('wrap').requestFullscreen();
+  </script>
+</body></html>

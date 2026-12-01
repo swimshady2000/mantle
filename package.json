@@ -12,7 +12,10 @@
     "test:e2e": "node scripts/build.mjs && node e2e/run.mjs",
     "bench": "vitest bench --run",
     "model:download": "node scripts/download-model.mjs",
-    "model:test": "python3 scripts/make-test-model.py public/models"
+    "model:test": "python3 scripts/make-test-model.py public/models",
+    "bench:e2e": "node scripts/build.mjs && node e2e/bench.mjs",
+    "build:prod": "node scripts/build.mjs --prod",
+    "zip": "node scripts/build.mjs --prod && cd dist && zip -qr ../mantle-extension.zip ."
   },
   "license": "UNLICENSED",
   "dependencies": {

@@ -1,2 +1,139 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>Mantle</title></head><body><script type="module" src="popup.js"></script></body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mantle</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l7.5 3.2v5.6c0 4.7-3.2 9-7.5 10.2-4.3-1.2-7.5-5.5-7.5-10.2V5.7z" /></svg>
+        <div>
+          <h1>Mantle</h1>
+          <p id="status" class="muted">Loading…</p>
+        </div>
+      </div>
+      <label class="switch" title="Shield on/off">
+        <input type="checkbox" id="enabled" />
+        <span></span>
+      </label>
+    </header>
+
+    <div id="banner" class="banner" hidden></div>
+    <div id="music-pill" class="pill" hidden></div>
+
+    <section class="stats" aria-label="Today">
+      <div><strong id="s-words">0</strong><span>words muted</span></div>
+      <div><strong id="s-images">0</strong><span>images shielded</span></div>
+      <div><strong id="s-video">0</strong><span>video scenes</span></div>
+    </section>
+
+    <section>
+      <h2>Sensitivity</h2>
+      <div class="segmented" role="radiogroup" aria-label="Sensitivity">
+        <button type="button" role="radio" data-mode="smooth">Smooth</button>
+        <button type="button" role="radio" data-mode="strict">Strict</button>
+        <button type="button" role="radio" data-mode="vault">Vault</button>
+      </div>
+      <p id="mode-help" class="muted small"></p>
+    </section>
+
+    <section>
+      <h2>Audio &amp; captions</h2>
+      <label class="row"><input type="checkbox" data-filter="profanityMild" /> Mild profanity</label>
+      <label class="row"><input type="checkbox" data-filter="profanityHard" /> Hard profanity &amp; slurs</label>
+      <label class="row"><input type="checkbox" data-filter="blasphemy" /> Blasphemy</label>
+      <div class="sub" id="blasphemy-mode">
+        <label><input type="radio" name="bmode" value="phrases" /> Phrases only</label>
+        <label><input type="radio" name="bmode" value="strict" /> Also single words (God, Jesus, Lord)</label>
+      </div>
+      <label class="row"><input type="checkbox" data-filter="customWords" /> Custom words</label>
+      <div class="sub">
+        <textarea id="custom" rows="2" placeholder="One word or phrase per line"></textarea>
+      </div>
+    </section>
+
+    <section>
+      <h2>Music radio-edit</h2>
+      <label class="row">Mode
+        <select id="musicMode">
+          <option value="auto">Auto (music sites &amp; music videos)</option>
+          <option value="always">On for all media</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <div class="sub">
+        <label><input type="radio" name="mstyle" value="beat-keep" /> Keep the beat (removes centre vocals)</label>
+        <label><input type="radio" name="mstyle" value="drop-out" /> Clean drop-out (silence)</label>
+        <p id="mstyle-help" class="muted small"></p>
+      </div>
+      <label class="row"><input type="checkbox" id="lyricsLookup" /> Look up synced lyrics online</label>
+      <p class="muted small sub">Sends only artist, song title and length to LRCLIB.</p>
+    </section>
+
+    <section>
+      <h2>Commercial Shield</h2>
+      <label class="row"><input type="checkbox" id="commercialShield" /> Mute &amp; cover ads and commercial breaks</label>
+      <div class="sub">
+        <label class="row">Style
+          <select id="commercialStyle">
+            <option value="gameday">Game-day panel + mute</option>
+            <option value="blackout">Blackout + mute</option>
+            <option value="mute-only">Mute only</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="sponsorBlock" /> Also YouTube sponsor reads (SponsorBlock)</label>
+        <p class="muted small">Ads keep playing underneath, so sites don’t see an ad blocker. Alt+Shift+A shields or un-shields the playing video. SponsorBlock gets only a 4-character hash prefix of the video ID.</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Images &amp; video</h2>
+      <label class="row"><input type="checkbox" data-filter="nudity" /> Nudity</label>
+      <label class="row"><input type="checkbox" data-filter="suggestive" /> Suggestive / modesty</label>
+      <label class="row"><input type="checkbox" data-filter="gore" /> Graphic gore</label>
+      <label class="row"><input type="checkbox" id="domainBlocking" /> Block known adult &amp; gore sites</label>
+    </section>
+
+    <section>
+      <h2>This site</h2>
+      <div class="site">
+        <span id="site-host" class="mono">–</span>
+        <button type="button" id="site-toggle" class="ghost">Turn off here</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>PIN lock</h2>
+      <p id="pin-state" class="muted small"></p>
+      <div class="pin-actions">
+        <button type="button" id="pin-set" class="ghost">Set PIN</button>
+        <button type="button" id="pin-clear" class="ghost" hidden>Remove PIN</button>
+      </div>
+    </section>
+
+    <details>
+      <summary>Developer</summary>
+      <label class="row"><input type="checkbox" id="debugOverlay" /> Show debug overlay on pages</label>
+      <dl id="perf" class="perf"></dl>
+    </details>
+
+    <dialog id="pin-dialog">
+      <form method="dialog" id="pin-form">
+        <h3 id="pin-title">Enter PIN</h3>
+        <p id="pin-help" class="muted small"></p>
+        <input id="pin-input" type="password" inputmode="numeric" autocomplete="off" pattern="\d{4,8}" minlength="4" maxlength="8" required />
+        <input id="pin-input2" type="password" inputmode="numeric" autocomplete="off" pattern="\d{4,8}" minlength="4" maxlength="8" placeholder="Repeat new PIN" hidden />
+        <p id="pin-error" class="error small" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" id="pin-cancel" class="ghost">Cancel</button>
+          <button type="submit" class="primary">OK</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
