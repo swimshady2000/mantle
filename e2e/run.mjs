@@ -161,6 +161,8 @@ try {
   if (existsSync(join(fixtures, 'clip.webm'))) {
     const { runMediaChecks } = await import('./media-checks.mjs');
     await runMediaChecks(context, base, check);
+    const { dspChecks } = await import('./dsp-checks.mjs');
+    await dspChecks(context, check);
   }
 } finally {
   await context.close();

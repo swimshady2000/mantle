@@ -122,4 +122,33 @@ export async function runMediaChecks(context, base, check) {
   );
   check('unmuted once the video clears', !!cleared && vs.filter((s) => s.t > cleared.t + 0.2).every((s) => !s.muted));
   await page.close();
+
+  // ---- Module J: radio-edit duck style ----
+  for (const [mode, want] of [['smooth', 'beat-keep'], ['vault', 'drop-out']]) {
+    await setSettings(context, { mode, musicMode: 'always' });
+    const mp = await context.newPage();
+    await mp.goto(`${base}/media-track.html`);
+    await mp.waitForFunction(() => document.getElementById('v').readyState >= 3, null, { timeout: 10_000 });
+    await mp.waitForTimeout(2000);
+    const styles = await mp.evaluate(async () => {
+      const v = document.getElementById('v');
+      v.currentTime = 1.8;
+      await v.play();
+      const seen = new Set();
+      await new Promise((resolve) => {
+        const step = () => {
+          const s = v.getAttribute('data-aegis-duck-style');
+          if (s) seen.add(s);
+          if (v.currentTime >= 3.0) resolve();
+          else requestAnimationFrame(step);
+        };
+        step();
+      });
+      v.pause();
+      return [...seen];
+    });
+    check(`music mode (${mode}): profane lyric ducked with ${want}`, styles.length === 1 && styles[0] === want, styles.join(',') || 'not ducked');
+    await mp.close();
+  }
+  await setSettings(context, { mode: 'strict', musicMode: 'auto' });
 }
