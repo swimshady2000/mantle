@@ -1,0 +1,28 @@
+{
+  "name": "mantle",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first real-time content shield (Chrome/Edge MV3 extension)",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "node scripts/build.mjs && node e2e/run.mjs",
+    "bench": "vitest bench --run",
+    "model:download": "node scripts/download-model.mjs",
+    "model:test": "python3 scripts/make-test-model.py public/models"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "onnxruntime-web": "^1.31.1"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.9",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "typescript": "~5.9",
+    "vitest": "^3.2.7"
+  }
+}

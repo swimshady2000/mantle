@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Blocked by Mantle</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b0d10; color: #c9d1d9; font: 15px/1.5 system-ui, sans-serif; }
+      main { max-width: 420px; padding: 24px; text-align: center; }
+      svg { width: 56px; height: 56px; color: #3fb950; }
+      h1 { font-size: 20px; margin: 16px 0 8px; color: #f0f6fc; }
+      p { margin: 0 0 20px; color: #8b949e; }
+      button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid #30363d; background: #161b22; color: #f0f6fc; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6z"/></svg>
+      <h1>This site is blocked</h1>
+      <p>Mantle blocked this page before it loaded because the domain is on the adult or graphic content list.</p>
+      <button id="back" type="button">Go back</button>
+    </main>
+    <script type="module" src="blocked.js"></script>
+  </body>
+</html>

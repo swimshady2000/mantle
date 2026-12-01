@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.zip
+# Model weights are downloaded, never committed
+public/models/*.onnx
+public/models/vision.json
+e2e/.tmp/
+.DS_Store

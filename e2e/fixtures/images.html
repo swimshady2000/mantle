@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Mantle image shield fixture</title>
+<style>
+  body { margin: 0; font-family: sans-serif; }
+  .bg { width: 300px; height: 200px; background-size: cover; }
+  #bg-green { background-image: url(green.png?bg); }
+  #bg-red { background-image: url(red.png?bg); }
+  .spacer { height: 3000px; }
+</style>
+</head>
+<body>
+  <img id="green" src="green.png" width="320" height="240" alt="green">
+  <img id="red" src="red.png" width="320" height="240" alt="red">
+  <img id="icon" src="icon-red.png" width="24" height="24" alt="">
+  <div id="bg-green" class="bg"></div>
+  <div id="bg-red" class="bg"></div>
+  <picture id="pic"><source srcset="green.png?pic"><img id="pic-img" src="green.png?pic" width="160" height="120" alt=""></picture>
+  <div class="spacer"></div>
+  <img id="far" src="green.png?far" width="320" height="240" alt="far" loading="lazy">
+  <script>
+    // Inject an image late, like an SPA would.
+    setTimeout(() => {
+      const img = new Image(200, 150);
+      img.id = 'late-red';
+      img.src = 'red.png?late';
+      document.body.insertBefore(img, document.body.firstChild);
+    }, 300);
+  </script>
+</body>
+</html>
