@@ -22,6 +22,7 @@
     </header>
 
     <div id="banner" class="banner" hidden></div>
+    <div id="music-pill" class="pill" hidden></div>
 
     <section class="stats" aria-label="Today">
       <div><strong id="s-words">0</strong><span>words muted</span></div>
@@ -52,6 +53,24 @@
       <div class="sub">
         <textarea id="custom" rows="2" placeholder="One word or phrase per line"></textarea>
       </div>
+    </section>
+
+    <section>
+      <h2>Music radio-edit</h2>
+      <label class="row">Mode
+        <select id="musicMode">
+          <option value="auto">Auto (music sites &amp; music videos)</option>
+          <option value="always">On for all media</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <div class="sub">
+        <label><input type="radio" name="mstyle" value="beat-keep" /> Keep the beat (removes centre vocals)</label>
+        <label><input type="radio" name="mstyle" value="drop-out" /> Clean drop-out (silence)</label>
+        <p id="mstyle-help" class="muted small"></p>
+      </div>
+      <label class="row"><input type="checkbox" id="lyricsLookup" /> Look up synced lyrics online</label>
+      <p class="muted small sub">Sends only artist, song title and length to LRCLIB.</p>
     </section>
 
     <section>

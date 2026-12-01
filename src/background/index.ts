@@ -20,9 +20,12 @@ import {
   type PopupState,
   type RuntimeRequest,
   type RuntimeResponse,
+  type MusicStatus,
   type Settings,
 } from '../shared/types';
 import { captureVideoFrame } from './frame-capture';
+import { lookupLyrics } from './lyrics';
+import { sponsorSegments } from './sponsorblock';
 import { ensureOffscreenDocument } from './offscreen-manager';
 
 const DNR_RULESET = 'adult_domains';
@@ -242,12 +245,17 @@ async function modelInstalled(): Promise<boolean> {
   }
 }
 
-async function handleRequest(req: RuntimeRequest): Promise<RuntimeResponse> {
+/** Radio-edit status per tab (top frame), for the popup pill. */
+const musicStatusByTab = new Map<number, MusicStatus>();
+chrome.tabs.onRemoved.addListener((tabId) => musicStatusByTab.delete(tabId));
+
+async function handleRequest(req: RuntimeRequest, sender: chrome.runtime.MessageSender): Promise<RuntimeResponse> {
   switch (req.t) {
     case 'getState': {
       const [settings, pin, stats, installed] = await Promise.all([loadSettings(), getPin(), readStats(), modelInstalled()]);
       const perf = await requestPerf();
-      const state: PopupState = { settings, locked: !!pin, stats, perf, modelInstalled: installed };
+      const musicStatus = req.tabId != null ? (musicStatusByTab.get(req.tabId) ?? null) : null;
+      const state: PopupState = { settings, locked: !!pin, stats, perf, modelInstalled: installed, musicStatus };
       return { ok: true, data: state };
     }
     case 'updateSettings': {
@@ -277,17 +285,38 @@ async function handleRequest(req: RuntimeRequest): Promise<RuntimeResponse> {
       return { ok: true, data: !(await getPin()) };
     case 'getPerf':
       return { ok: true, data: await requestPerf() };
+    case 'lyricsLookup': {
+      const settings = await loadSettings();
+      if (!settings.lyricsLookup) return { ok: true, data: null };
+      return { ok: true, data: await lookupLyrics(req.artist.slice(0, 200), req.track.slice(0, 200), req.durationSec) };
+    }
+    case 'musicStatus': {
+      const tabId = sender.tab?.id;
+      if (tabId != null && sender.frameId === 0) {
+        if (req.status) musicStatusByTab.set(tabId, req.status);
+        else musicStatusByTab.delete(tabId);
+      }
+      return { ok: true, data: true };
+    }
+    case 'sponsorSegments': {
+      const settings = await loadSettings();
+      if (!settings.commercialShield || !settings.sponsorBlock) return { ok: true, data: [] };
+      return { ok: true, data: await sponsorSegments(req.videoId) };
+    }
   }
 }
+
+/** One-shot requests content scripts may make; everything else is extension pages only. */
+const CONTENT_ALLOWED = new Set<RuntimeRequest['t']>(['peekAllowed', 'getPerf', 'lyricsLookup', 'musicStatus', 'sponsorSegments']);
 
 chrome.runtime.onMessage.addListener((req: RuntimeRequest, sender, sendResponse) => {
   // PIN and settings changes only from our own extension pages, never content scripts.
   const fromExtensionPage = sender.id === chrome.runtime.id && (sender.url ?? '').startsWith(chrome.runtime.getURL(''));
-  if (!fromExtensionPage && req.t !== 'peekAllowed' && req.t !== 'getPerf') {
+  if (!fromExtensionPage && !CONTENT_ALLOWED.has(req.t)) {
     sendResponse({ ok: false, error: 'forbidden' });
     return false;
   }
-  handleRequest(req).then(sendResponse, (err: unknown) => sendResponse({ ok: false, error: String(err) }));
+  handleRequest(req, sender).then(sendResponse, (err: unknown) => sendResponse({ ok: false, error: String(err) }));
   return true;
 });
 

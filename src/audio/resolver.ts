@@ -4,6 +4,8 @@ import type { Matcher } from './matcher';
 export const WORD_PAD_MS = 90;
 export const CUE_PAD_VAULT_MS = 50;
 export const CUE_ESTIMATE_PAD_MS = 450;
+/** SPEC_MUSIC §3: line-timed song lyrics get their own pads. */
+export const LYRIC_PADS = { estimateMs: 400, leadClampMs: 100, vaultMs: 80 } as const;
 /** Last word of an ASR event has no "next word" to bound it. */
 const MAX_WORD_MS = 1200;
 
@@ -18,7 +20,7 @@ export function resolveIntervals(track: CaptionTrack, matcher: Matcher, mode: Sh
   const out: MuteInterval[] = [];
   for (const cue of track.cues) {
     if (cue.words?.length) resolveWordCue(cue, cue.words, matcher, out);
-    else resolveSentenceCue(cue, matcher, mode, out);
+    else resolveSentenceCue(cue, matcher, mode, out, track.lyrics === true);
   }
   return mergeIntervals(out);
 }
@@ -56,13 +58,14 @@ function resolveWordCue(cue: CaptionCue, words: NonNullable<CaptionCue['words']>
   }
 }
 
-function resolveSentenceCue(cue: CaptionCue, matcher: Matcher, mode: ShieldMode, out: MuteInterval[]): void {
+function resolveSentenceCue(cue: CaptionCue, matcher: Matcher, mode: ShieldMode, out: MuteInterval[], lyrics = false): void {
   const matches = matcher.findAll(cue.text);
   if (!matches.length) return;
+  const vaultPad = lyrics ? LYRIC_PADS.vaultMs : CUE_PAD_VAULT_MS;
   if (mode === 'vault') {
     out.push({
-      startMs: Math.max(0, cue.startMs - CUE_PAD_VAULT_MS),
-      endMs: cue.endMs + CUE_PAD_VAULT_MS,
+      startMs: Math.max(0, cue.startMs - vaultPad),
+      endMs: cue.endMs + vaultPad,
       category: matches[0]!.category,
       matchedText: matches.map((m) => m.text).join(', '),
     });
@@ -70,12 +73,14 @@ function resolveSentenceCue(cue: CaptionCue, matcher: Matcher, mode: ShieldMode,
   }
   const len = Math.max(1, cue.text.length);
   const dur = cue.endMs - cue.startMs;
+  const pad = lyrics ? LYRIC_PADS.estimateMs : CUE_ESTIMATE_PAD_MS;
+  const floor = lyrics ? Math.max(0, cue.startMs - LYRIC_PADS.leadClampMs) : cue.startMs;
   for (const m of matches) {
     const t0 = cue.startMs + (m.start / len) * dur;
     const t1 = cue.startMs + (m.end / len) * dur;
     out.push({
-      startMs: Math.max(cue.startMs, t0 - CUE_ESTIMATE_PAD_MS),
-      endMs: Math.min(cue.endMs, t1 + CUE_ESTIMATE_PAD_MS),
+      startMs: Math.max(floor, t0 - pad),
+      endMs: Math.min(cue.endMs, t1 + pad),
       category: m.category,
       matchedText: m.text,
     });

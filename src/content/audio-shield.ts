@@ -1,10 +1,11 @@
 import { compileMatcher, optionsFromSettings, type Matcher } from '../audio/matcher';
 import { parseCaptionPayload } from '../audio/parsers';
 import { findActiveInterval, mergeIntervals, resolveIntervals } from '../audio/resolver';
-import type { CaptionCue, CaptionTrack, MuteInterval, Settings } from '../shared/types';
+import { resolveMusicSources, type LrcCandidate } from '../music/waterfall';
+import type { CaptionCue, CaptionTrack, MusicStatus, MuteInterval, Settings } from '../shared/types';
 import { isBridgeMessage } from './bridge';
 import type { BackgroundLink } from './link';
-import { muteControllerFor } from './mute-controller';
+import { muteControllerFor, type DuckStyle } from './mute-controller';
 
 /** Start ducking slightly before the padded window so the 15 ms ramp has finished. */
 const LEAD_MS = 30;
@@ -23,6 +24,20 @@ const CAPTION_SELECTORS = [
   '[class*="subtitle" i]',
   '[class*="captions" i]',
 ].join(',');
+/** SPEC_MUSIC §5 lyric panels (YouTube Music, Spotify). These can be long. */
+const LYRIC_SELECTORS = [
+  '.description.ytmusic-description-shelf-renderer',
+  'ytmusic-description-shelf-renderer',
+  '[data-testid="lyrics-line"]',
+  '[data-testid="fullscreen-lyric"]',
+].join(',');
+const ALL_REDACT_SELECTORS = `${CAPTION_SELECTORS},${LYRIC_SELECTORS}`;
+
+/** Music context handed over by the MusicShield. */
+export interface MusicContext {
+  active: boolean;
+  lrc: LrcCandidate | null;
+}
 
 export interface AudioDebugStats {
   intervals: number;
@@ -36,6 +51,8 @@ export interface AudioDebugStats {
   syncMeanMs: number;
   syncMaxMs: number;
   lastMatched: string | null;
+  music: MusicStatus | null;
+  introOffsetMs: number | null;
 }
 
 /** SPEC.md Module D — caption-driven, frame-accurate muting and on-screen redaction. */
@@ -47,8 +64,13 @@ export class AudioShield {
   private loopRunning = false;
   private activeIdx = -1;
   private lastT = -1;
-  private target: HTMLVideoElement | null = null;
-  private attached = new Set<HTMLVideoElement>();
+  private target: HTMLMediaElement | null = null;
+  private attached = new Set<HTMLMediaElement>();
+  private music: MusicContext = { active: false, lrc: null };
+  private musicStatus: MusicStatus | null = null;
+  private introOffsetMs: number | null = null;
+  /** Called whenever the radio-edit status changes (null = not a music page). */
+  onMusicStatus: ((s: MusicStatus | null) => void) | null = null;
   private syncSamples: number[] = [];
   private lastMatched: string | null = null;
   private active = true;
@@ -89,6 +111,19 @@ export class AudioShield {
     this.rebuild();
   }
 
+  /** SPEC_MUSIC: music detection + LRCLIB candidate from the MusicShield. */
+  setMusicContext(ctx: MusicContext): void {
+    this.music = ctx;
+    if (ctx.active) this.ensureRedactor();
+    this.rebuild();
+  }
+
+  /** Drop-out outside music; on music, the user's style (Vault always drops out). */
+  private duckStyle(): DuckStyle {
+    if (!this.music.active || this.settings.mode === 'vault') return 'drop-out';
+    return this.settings.musicStyle;
+  }
+
   /** External mute windows (Part 2 DRM index via the timeline hook). */
   setExternalIntervals(list: MuteInterval[]): void {
     this.extraIntervals = list;
@@ -120,6 +155,8 @@ export class AudioShield {
       syncMeanMs: s.length ? Math.round((s.reduce((a, b) => a + b, 0) / s.length) * 10) / 10 : 0,
       syncMaxMs: s.length ? Math.round(Math.max(...s) * 10) / 10 : 0,
       lastMatched: this.lastMatched,
+      music: this.musicStatus,
+      introOffsetMs: this.introOffsetMs,
     };
   }
 
@@ -135,7 +172,20 @@ export class AudioShield {
 
   private rebuild(): void {
     const all: MuteInterval[] = [...this.extraIntervals];
-    for (const t of this.tracks.values()) all.push(...resolveIntervals(t, this.matcher, this.settings.mode));
+    let tracks = [...this.tracks.values()];
+    let status: MusicStatus | null = null;
+    this.introOffsetMs = null;
+    if (this.music.active) {
+      const res = resolveMusicSources(tracks, this.music.lrc, this.settings.mode);
+      tracks = res.tracks;
+      status = res.status;
+      this.introOffsetMs = res.introOffsetMs;
+    }
+    if (status !== this.musicStatus) {
+      this.musicStatus = status;
+      this.onMusicStatus?.(status);
+    }
+    for (const t of tracks) all.push(...resolveIntervals(t, this.matcher, this.settings.mode));
     this.intervals = mergeIntervals(all);
     this.activeIdx = -1;
     if (this.intervals.length) this.kick();
@@ -189,7 +239,7 @@ export class AudioShield {
           const redacted = this.matcher.redact(original);
           if (redacted !== cue.text && 'text' in cue) cue.text = redacted;
         }
-        if (parsed.length) this.addTrack(`tt:${j}:${tt.label}:${tt.language}`, { format: 'texttrack', granularity: 'cue', cues: parsed });
+        if (parsed.length) this.addTrack(`tt:${j}:${tt.label}:${tt.language}`, { format: 'texttrack', granularity: 'cue', cues: parsed, source: 'captions' });
       }
     }
   }
@@ -199,7 +249,7 @@ export class AudioShield {
   // ---------------------------------------------------------------------
 
   private onPlay(e: Event): void {
-    if (e.target instanceof HTMLVideoElement || e.target instanceof HTMLAudioElement) this.kick();
+    if (e.target instanceof HTMLMediaElement) this.kick();
   }
 
   private kick(): void {
@@ -214,14 +264,15 @@ export class AudioShield {
     else requestAnimationFrame(() => this.tick());
   }
 
-  private pickVideo(): HTMLVideoElement | null {
-    let best: HTMLVideoElement | null = null;
+  /** The playing media element: the largest video, else any playing <audio> (music sites). */
+  private pickVideo(): HTMLMediaElement | null {
+    let best: HTMLMediaElement | null = null;
     let bestArea = -1;
-    const videos = document.getElementsByTagName('video');
-    for (let i = 0; i < videos.length; i++) {
-      const v = videos[i]!;
+    const media = document.querySelectorAll<HTMLMediaElement>('video, audio');
+    for (let i = 0; i < media.length; i++) {
+      const v = media[i]!;
       if (v.paused || v.ended) continue;
-      const area = v.clientWidth * v.clientHeight;
+      const area = v instanceof HTMLVideoElement ? v.clientWidth * v.clientHeight : 0;
       if (area > bestArea) {
         best = v;
         bestArea = area;
@@ -247,7 +298,7 @@ export class AudioShield {
     }
     const t = video.currentTime * 1000;
     const idx = findActiveInterval(this.intervals, t, LEAD_MS);
-    muteControllerFor(video).set('caption', idx >= 0);
+    muteControllerFor(video).set('caption', idx >= 0, this.duckStyle());
     if (idx >= 0 && idx !== this.activeIdx) {
       const iv = this.intervals[idx]!;
       this.lastMatched = iv.matchedText;
@@ -274,7 +325,7 @@ export class AudioShield {
       const seen = new Set<Element>();
       for (const r of records) {
         const node = r.target.nodeType === Node.ELEMENT_NODE ? (r.target as Element) : r.target.parentElement;
-        const box = node?.closest(CAPTION_SELECTORS);
+        const box = node?.closest(ALL_REDACT_SELECTORS);
         if (box && !seen.has(box)) {
           seen.add(box);
           this.redactElement(box);
@@ -282,18 +333,19 @@ export class AudioShield {
         r.addedNodes.forEach((n) => {
           if (n.nodeType !== Node.ELEMENT_NODE) return;
           const el = n as Element;
-          if (el.matches(CAPTION_SELECTORS)) this.redactElement(el);
-          else el.querySelectorAll(CAPTION_SELECTORS).forEach((c) => this.redactElement(c));
+          if (el.matches(ALL_REDACT_SELECTORS)) this.redactElement(el);
+          else el.querySelectorAll(ALL_REDACT_SELECTORS).forEach((c) => this.redactElement(c));
         });
       }
     });
     this.redactorMo.observe(document.documentElement, { childList: true, characterData: true, subtree: true });
-    document.querySelectorAll(CAPTION_SELECTORS).forEach((c) => this.redactElement(c));
+    document.querySelectorAll(ALL_REDACT_SELECTORS).forEach((c) => this.redactElement(c));
   }
 
   private redactElement(el: Element): void {
-    // Skip big page regions that happen to match [class*=caption].
-    if ((el.textContent?.length ?? 0) > 600) return;
+    // Skip big page regions that happen to match [class*=caption]; lyric panels may be long.
+    const cap = el.matches(LYRIC_SELECTORS) ? 20_000 : 600;
+    if ((el.textContent?.length ?? 0) > cap) return;
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const text = n.nodeValue ?? '';

@@ -1,3 +1,4 @@
+import { parseSpotifyLyrics, parseYtmLyrics } from '../../music/lyrics-parsers';
 import type { CaptionCue, CaptionFormat, CaptionTrack, CaptionWord } from '../../shared/types';
 
 // ---------------------------------------------------------------------------
@@ -271,7 +272,17 @@ export function detectFormat(url: string, contentType: string, body: string): Ca
   return null;
 }
 
+/** Platform lyric endpoints (SPEC_MUSIC §3 Source 1), checked before generic captions. */
+export function isSpotifyLyricsUrl(url: string): boolean {
+  return /\/color-lyrics\/v\d+\/track\//.test(url);
+}
+export function isYtmLyricsUrl(url: string): boolean {
+  return /music\.youtube\.com\/youtubei\/v1\/(?:browse|next)/.test(url);
+}
+
 export function parseCaptionPayload(url: string, contentType: string, body: string): CaptionTrack | null {
+  if (isSpotifyLyricsUrl(url)) return withUrl(parseSpotifyLyrics(body), url);
+  if (isYtmLyricsUrl(url)) return withUrl(parseYtmLyrics(body), url);
   const format = detectFormat(url, contentType, body);
   let track: CaptionTrack | null = null;
   switch (format) {
@@ -282,6 +293,12 @@ export function parseCaptionPayload(url: string, contentType: string, body: stri
     case 'yt-xml': track = parseXmlCaptions(body); break;
     default: return null;
   }
+  if (!track || !track.cues.length) return null;
+  track.source = 'captions';
+  return withUrl(track, url);
+}
+
+function withUrl(track: CaptionTrack | null, url: string): CaptionTrack | null {
   if (!track || !track.cues.length) return null;
   track.sourceUrl = url;
   return track;

@@ -10,6 +10,7 @@ const MODE_HELP: Record<ShieldMode, string> = {
 
 let state: PopupState | null = null;
 let activeHost: string | null = null;
+let activeTabId: number | undefined;
 
 async function send<T>(req: RuntimeRequest): Promise<RuntimeResponse<T>> {
   try {
@@ -143,6 +144,24 @@ function render(): void {
   if (document.activeElement !== custom) custom.value = s.customWords.join('\n');
   $<HTMLInputElement>('domainBlocking').checked = s.domainBlocking;
   $<HTMLInputElement>('debugOverlay').checked = s.debugOverlay;
+  $<HTMLSelectElement>('musicMode').value = s.musicMode;
+  document.querySelectorAll<HTMLInputElement>('input[name="mstyle"]').forEach((r) => {
+    r.checked = r.value === s.musicStyle;
+    r.disabled = s.musicMode === 'off' || s.mode === 'vault';
+  });
+  $('mstyle-help').textContent = s.mode === 'vault' ? 'Vault mode always uses a clean drop-out: side-panned vocals survive vocal removal.' : '';
+  $<HTMLInputElement>('lyricsLookup').checked = s.lyricsLookup;
+  const pill = $('music-pill');
+  const ms = state.musicStatus;
+  pill.hidden = !ms;
+  if (ms) {
+    pill.dataset.status = ms;
+    pill.textContent =
+      ms === 'synced' ? '🎵 Radio-edit active (synced lyrics)'
+      : ms === 'captions' ? '🎵 Radio-edit active (captions only)'
+      : s.mode === 'vault' ? '⚠️ Unindexed track (no lyrics found): muted in Vault mode'
+      : '⚠️ Unindexed track (no lyrics found)';
+  }
 
   $('s-words').textContent = String(state.stats.wordsMuted);
   $('s-images').textContent = String(state.stats.imagesShielded);
@@ -162,7 +181,7 @@ function render(): void {
 }
 
 async function refresh(): Promise<void> {
-  const res = await send<PopupState>({ t: 'getState' });
+  const res = await send<PopupState>({ t: 'getState', tabId: activeTabId });
   if (res.ok) state = res.data;
   render();
 }
@@ -190,6 +209,11 @@ function wire(): void {
     void update({ customWords: [...new Set(words)] });
   });
   $<HTMLInputElement>('domainBlocking').addEventListener('change', (e) => void update({ domainBlocking: (e.target as HTMLInputElement).checked }));
+  $<HTMLSelectElement>('musicMode').addEventListener('change', (e) => void update({ musicMode: (e.target as HTMLSelectElement).value as Settings['musicMode'] }));
+  document.querySelectorAll<HTMLInputElement>('input[name="mstyle"]').forEach((r) =>
+    r.addEventListener('change', () => void update({ musicStyle: r.value as Settings['musicStyle'] })),
+  );
+  $<HTMLInputElement>('lyricsLookup').addEventListener('change', (e) => void update({ lyricsLookup: (e.target as HTMLInputElement).checked }));
   $<HTMLInputElement>('debugOverlay').addEventListener('change', (e) => void update({ debugOverlay: (e.target as HTMLInputElement).checked }));
 
   $('site-toggle').addEventListener('click', () => {
@@ -227,6 +251,7 @@ async function init(): Promise<void> {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const url = tab?.url ? new URL(tab.url) : null;
     activeHost = url && /^https?:$/.test(url.protocol) ? url.hostname : null;
+    activeTabId = tab?.id;
   } catch {
     activeHost = null;
   }

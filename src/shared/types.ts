@@ -38,7 +38,24 @@ export interface Settings {
   debugOverlay: boolean;
   /** Hostnames the user explicitly excluded (requires PIN to add when locked). */
   allowlist: string[];
+  /** SPEC_MUSIC: when the radio-edit engine runs. */
+  musicMode: MusicMode;
+  /** SPEC_MUSIC §4.2: beat-keep (vocal removal) or full drop-out. Vault always drops out. */
+  musicStyle: MusicStyle;
+  /** SPEC_MUSIC §3 Source 2: send artist/title/duration to LRCLIB for synced lyrics. */
+  lyricsLookup: boolean;
+  /** SPEC_ADS: Commercial Shield master toggle (opt-in). */
+  commercialShield: boolean;
+  commercialStyle: CommercialStyle;
+  /** SPEC_ADS Layer 1 option: also cover YouTube creator sponsor reads via SponsorBlock. */
+  sponsorBlock: boolean;
 }
+
+export type MusicMode = 'auto' | 'always' | 'off';
+export type MusicStyle = 'beat-keep' | 'drop-out';
+export type CommercialStyle = 'blackout' | 'gameday' | 'mute-only';
+/** Popup status pill (SPEC_MUSIC §5). */
+export type MusicStatus = 'synced' | 'captions' | 'unindexed';
 
 export interface PinRecord {
   /** base64 salt */
@@ -121,13 +138,27 @@ export interface CaptionCue {
   words?: CaptionWord[];
 }
 
-export type CaptionFormat = 'json3' | 'vtt' | 'srt' | 'ttml' | 'yt-xml' | 'texttrack';
+export type CaptionFormat = 'json3' | 'vtt' | 'srt' | 'ttml' | 'yt-xml' | 'texttrack' | 'lrc' | 'spotify' | 'ytm-lyrics';
+
+/** Where a track came from, for the SPEC_MUSIC lyrics waterfall. */
+export type CaptionSource = 'captions' | 'platform-lyrics' | 'lrclib';
 
 export interface CaptionTrack {
   format: CaptionFormat;
   granularity: 'word' | 'cue';
   cues: CaptionCue[];
   sourceUrl?: string;
+  source?: CaptionSource;
+  /** Song lyrics (line-timed): resolved with the SPEC_MUSIC §3 lyric pads. */
+  lyrics?: boolean;
+}
+
+/** LRCLIB lookup result handed from the background to the content script. */
+export interface LyricsResult {
+  syncedLyrics: string;
+  durationSec: number;
+  /** Within ±4 s of the media duration; otherwise usable only with an alignment anchor. */
+  durationMatch: boolean;
 }
 
 /**
@@ -177,13 +208,23 @@ export type OffscreenToBg =
 
 /** one-shot runtime messages (popup <-> background, content -> background) */
 export type RuntimeRequest =
-  | { t: 'getState' }
+  | { t: 'getState'; tabId?: number }
   | { t: 'updateSettings'; patch: Partial<Settings>; pin?: string }
   | { t: 'setPin'; pin: string; currentPin?: string }
   | { t: 'clearPin'; pin: string }
   | { t: 'verifyPin'; pin: string }
   | { t: 'peekAllowed' }
-  | { t: 'getPerf' };
+  | { t: 'getPerf' }
+  | { t: 'lyricsLookup'; artist: string; track: string; durationSec: number }
+  | { t: 'musicStatus'; status: MusicStatus | null }
+  | { t: 'sponsorSegments'; videoId: string };
+
+/** SponsorBlock segment in seconds. */
+export interface SponsorSegment {
+  startSec: number;
+  endSec: number;
+  category: string;
+}
 
 export interface PerfSnapshot {
   backend: VisionBackend;
@@ -208,6 +249,8 @@ export interface PopupState {
   stats: DailyStats;
   perf: PerfSnapshot | null;
   modelInstalled: boolean;
+  /** Radio-edit status of the active tab, when it is playing music. */
+  musicStatus: MusicStatus | null;
 }
 
 export type RuntimeResponse<T = unknown> = { ok: true; data: T } | { ok: false; error: string };

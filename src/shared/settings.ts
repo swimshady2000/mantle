@@ -17,6 +17,12 @@ export const DEFAULT_SETTINGS: Settings = {
   domainBlocking: true,
   debugOverlay: false,
   allowlist: [],
+  musicMode: 'auto',
+  musicStyle: 'beat-keep',
+  lyricsLookup: true,
+  commercialShield: false,
+  commercialStyle: 'gameday',
+  sponsorBlock: false,
 };
 
 export const STORAGE_KEYS = {
@@ -58,6 +64,13 @@ export function isLoosening(prev: Settings, next: Settings): boolean {
   if (prev.domainBlocking && !next.domainBlocking) return true;
   const nextWords = new Set(next.customWords.map((w) => w.toLowerCase()));
   if (prev.customWords.some((w) => !nextWords.has(w.toLowerCase()))) return true;
+  if (prev.musicMode !== 'off' && next.musicMode === 'off') return true;
+  if (prev.musicMode === 'always' && next.musicMode === 'auto') return true;
+  if (prev.musicStyle === 'drop-out' && next.musicStyle === 'beat-keep') return true;
+  if (prev.lyricsLookup && !next.lyricsLookup) return true;
+  if (prev.commercialShield && !next.commercialShield) return true;
+  if (prev.commercialStyle !== 'mute-only' && next.commercialStyle === 'mute-only') return true;
+  if (prev.sponsorBlock && !next.sponsorBlock) return true;
   const prevAllow = new Set(prev.allowlist);
   if (next.allowlist.some((h) => !prevAllow.has(h))) return true;
   return false;

@@ -1,11 +1,14 @@
 /**
- * Per-<video> mute arbitration. Several features (caption muting, video
- * blackout, DRM timeline) can each hold a "reason"; audio is ducked while any
- * reason is active.
+ * Per-media-element mute arbitration. Several features (caption muting, video
+ * blackout, DRM timeline, music radio-edit, Commercial Shield) each hold a
+ * "reason" with a style; audio is ducked while any reason is active, and
+ * releasing one reason never lifts another (SPEC_ADS §4 priority stack).
  *
- * Preferred path: Web Audio GainNode with a 15 ms exponential ramp to 0.0001
- * (no clicks). Fallback: `video.muted`, tracking the user's own mute so we
- * never unmute a video they muted themselves.
+ * Preferred path: the SPEC_MUSIC §4 Web Audio graph. `drop-out` ramps the dry
+ * path to silence; `beat-keep` crossfades to a centre-vocal-cancelled wet path
+ * that keeps bass and stereo instruments. Fallback: `video.muted` (cross-origin
+ * media, EME/DRM, Spotify), tracking the user's own mute so we never unmute
+ * media they muted themselves, and never touching their volume level.
  */
 let sharedCtx: AudioContext | null = null;
 
@@ -28,6 +31,8 @@ function canRouteThroughWebAudio(video: HTMLMediaElement): boolean {
   // Cross-origin media without CORS makes MediaElementSource output silence,
   // and EME (DRM) media can't be tapped. Both must use the muted fallback.
   if ((video as HTMLMediaElement & { mediaKeys?: unknown }).mediaKeys) return false;
+  // Spotify is Widevine: createMediaElementSource would output silence (SPEC_MUSIC §4.3).
+  if (location.hostname === 'open.spotify.com') return false;
   const src = video.currentSrc || video.src;
   if (!src) return false;
   if (src.startsWith('blob:') || src.startsWith('data:')) return true;
@@ -39,15 +44,87 @@ function canRouteThroughWebAudio(video: HTMLMediaElement): boolean {
   }
 }
 
-const RAMP_S = 0.015;
-const FLOOR = 0.0001;
+export type DuckStyle = 'drop-out' | 'beat-keep';
+export type DuckState = 'normal' | DuckStyle;
+
+/** SPEC_MUSIC §4.1 crossfade times. */
+export const ONSET_S = 0.018;
+export const RELEASE_S = 0.025;
+const SPLIT_HZ = 220;
+const SIDE_GAIN = 0.707;
+
+export interface DuckGraph {
+  dry: GainNode;
+  wet: GainNode;
+}
+
+/**
+ * SPEC_MUSIC §4 "Keep the Beat Playing" graph:
+ *   src ─► dry ─────────────────────────────────────────────► out
+ *   src ─► upmix(2ch) ─┬► lowpass 220 ──────────────────┬► wetBus ─► wet ─► out
+ *                      └► highpass 220 ─► split ─ L·+.707 ┐
+ *                                               └ R·-.707 ┴► peak 1.2k −6 dB ─┘
+ * The upmix gain forces mono sources to stereo so the splitter always sees L/R
+ * (on mono L−R is silence above 220 Hz, as the spec intends).
+ */
+export function buildDuckGraph(ctx: BaseAudioContext, src: AudioNode, out: AudioNode): DuckGraph {
+  const dry = ctx.createGain();
+  dry.gain.value = 1;
+  src.connect(dry).connect(out);
+
+  const upmix = ctx.createGain();
+  upmix.channelCount = 2;
+  upmix.channelCountMode = 'explicit';
+  upmix.channelInterpretation = 'speakers';
+  src.connect(upmix);
+
+  const wetBus = ctx.createGain();
+  const lowpass = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: SPLIT_HZ, Q: 0.707 });
+  upmix.connect(lowpass).connect(wetBus);
+
+  const highpass = new BiquadFilterNode(ctx, { type: 'highpass', frequency: SPLIT_HZ, Q: 0.707 });
+  const splitter = ctx.createChannelSplitter(2);
+  upmix.connect(highpass).connect(splitter);
+  const left = new GainNode(ctx, { gain: SIDE_GAIN });
+  const right = new GainNode(ctx, { gain: -SIDE_GAIN });
+  const notch = new BiquadFilterNode(ctx, { type: 'peaking', frequency: 1200, gain: -6, Q: 1 });
+  splitter.connect(left, 0);
+  splitter.connect(right, 1);
+  left.connect(notch);
+  right.connect(notch);
+  notch.connect(wetBus);
+
+  const wet = ctx.createGain();
+  wet.gain.value = 0;
+  wetBus.connect(wet).connect(out);
+  return { dry, wet };
+}
+
+/** Zero-click linear crossfade to `state` starting at `now` (SPEC_MUSIC §4.1). */
+export function scheduleDuck(g: DuckGraph, state: DuckState, now: number): void {
+  const dryTarget = state === 'normal' ? 1 : 0;
+  const wetTarget = state === 'beat-keep' ? 1 : 0;
+  const ducking = state !== 'normal';
+  for (const [param, target] of [
+    [g.dry.gain, dryTarget],
+    [g.wet.gain, wetTarget],
+  ] as const) {
+    const current = param.value;
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(current, now);
+    // Each path ramps with its own direction: fading in uses the release time
+    // when un-ducking, the onset time when ducking.
+    param.linearRampToValueAtTime(target, now + (ducking ? ONSET_S : RELEASE_S));
+  }
+}
 
 export class MuteController {
-  private reasons = new Set<string>();
-  private gain: GainNode | null = null;
+  private reasons = new Map<string, DuckStyle>();
+  private graph: DuckGraph | null = null;
   private webAudioTried = false;
   private weMuted = false;
   private settingMuted = false;
+  private state: DuckState = 'normal';
 
   constructor(readonly video: HTMLMediaElement) {
     video.addEventListener('volumechange', () => {
@@ -62,46 +139,54 @@ export class MuteController {
   }
 
   get path(): 'gain' | 'muted' | 'idle' {
-    return this.gain ? 'gain' : this.weMuted ? 'muted' : 'idle';
+    return this.graph ? 'gain' : this.weMuted ? 'muted' : 'idle';
   }
 
-  set(reason: string, on: boolean): void {
-    const before = this.reasons.size > 0;
-    if (on) this.reasons.add(reason);
+  has(reason: string): boolean {
+    return this.reasons.has(reason);
+  }
+
+  /** Hold or release one reason. Drop-out wins over beat-keep when both are held. */
+  set(reason: string, on: boolean, style: DuckStyle = 'drop-out'): void {
+    if (on) this.reasons.set(reason, style);
     else this.reasons.delete(reason);
-    const after = this.reasons.size > 0;
-    if (before !== after) this.apply(after);
+    let next: DuckState = 'normal';
+    for (const s of this.reasons.values()) {
+      next = s;
+      if (s === 'drop-out') break;
+    }
+    if (next !== this.state) this.apply(next);
   }
 
-  private ensureGain(): GainNode | null {
-    if (this.gain || this.webAudioTried) return this.gain;
+  private ensureGraph(): DuckGraph | null {
+    if (this.graph || this.webAudioTried) return this.graph;
     if (!canRouteThroughWebAudio(this.video)) return null;
     const ctx = audioContext();
     if (!ctx) return null; // retry on a later edge, once the page has had a gesture
     this.webAudioTried = true;
     try {
       const src = ctx.createMediaElementSource(this.video);
-      const gain = ctx.createGain();
-      src.connect(gain).connect(ctx.destination);
-      this.gain = gain;
+      this.graph = buildDuckGraph(ctx, src, ctx.destination);
     } catch {
-      this.gain = null; // already routed elsewhere: use the fallback
+      this.graph = null; // already routed elsewhere: use the fallback
     }
-    return this.gain;
+    return this.graph;
   }
 
-  private apply(mute: boolean): void {
-    const gain = this.ensureGain();
+  private apply(state: DuckState): void {
+    this.state = state;
+    const graph = this.ensureGraph();
+    const mute = state !== 'normal';
     // Observable state for the debug overlay and the e2e suite.
-    if (mute) this.video.setAttribute('data-aegis-ducked', gain ? 'gain' : 'muted');
-    else this.video.removeAttribute('data-aegis-ducked');
-    if (gain) {
-      const ctx = gain.context;
-      const t = ctx.currentTime;
-      const g = gain.gain;
-      g.cancelScheduledValues(t);
-      g.setValueAtTime(Math.max(g.value, FLOOR), t);
-      g.exponentialRampToValueAtTime(mute ? FLOOR : 1, t + RAMP_S);
+    if (mute) {
+      this.video.setAttribute('data-aegis-ducked', graph ? 'gain' : 'muted');
+      this.video.setAttribute('data-aegis-duck-style', graph ? state : 'drop-out');
+    } else {
+      this.video.removeAttribute('data-aegis-ducked');
+      this.video.removeAttribute('data-aegis-duck-style');
+    }
+    if (graph) {
+      scheduleDuck(graph, state, graph.dry.context.currentTime);
       // A mute taken earlier via the fallback (before Web Audio was available).
       if (!mute && this.weMuted) {
         this.setMuted(false);
@@ -129,7 +214,7 @@ export class MuteController {
 
   release(): void {
     this.reasons.clear();
-    this.apply(false);
+    this.apply('normal');
   }
 }
 

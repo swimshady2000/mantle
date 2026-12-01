@@ -5,6 +5,7 @@ import { DebugOverlay } from './debug-overlay';
 import { AudioShield } from './audio-shield';
 import { ImageShield } from './image-shield';
 import { BackgroundLink } from './link';
+import { MusicShield } from './music-shield';
 import { parseTimelineEvents, timelineMuteIntervals } from './timeline';
 import { VideoShield } from './video-shield';
 
@@ -30,6 +31,8 @@ async function main(): Promise<void> {
   audio.start();
   const video = new VideoShield(link, DEFAULT_SETTINGS);
   video.start();
+  const music = new MusicShield(audio, DEFAULT_SETTINGS);
+  music.start();
 
   // DRM timeline hook: Part 2 will fetch these from the index API; for now a
   // page or dev tool can post { channel, kind: 'timeline', events }.
@@ -57,6 +60,8 @@ async function main(): Promise<void> {
   audio.setActive(isActive(settings));
   video.updateSettings(settings);
   video.setActive(isActive(settings));
+  music.updateSettings(settings);
+  music.setActive(isActive(settings));
   const debug = new DebugOverlay(link, audio, video);
   const showDebug = (s: Settings) => {
     const go = () => debug.setVisible(s.debugOverlay);
@@ -74,6 +79,8 @@ async function main(): Promise<void> {
     audio.setActive(isActive(s));
     video.updateSettings(s);
     video.setActive(isActive(s));
+    music.updateSettings(s);
+    music.setActive(isActive(s));
     showDebug(s);
   });
 }

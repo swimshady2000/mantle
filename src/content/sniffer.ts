@@ -1,4 +1,4 @@
-import { CHANNEL, type CaptionPayloadMessage } from './bridge';
+import { CHANNEL, type CaptionPayloadMessage, type MediaMetaMessage } from './bridge';
 
 /**
  * MAIN-world caption sniffer (SPEC.md Module D.1). Observes fetch/XHR
@@ -7,12 +7,16 @@ import { CHANNEL, type CaptionPayloadMessage } from './bridge';
  * so video segments are never copied.
  */
 const URL_HINT =
-  /\/api\/timedtext|[?&]fmt=(?:json3|srv[123]|vtt|ttml)|\.(?:vtt|srt|ttml|dfxp)(?:[?#]|$)|subtitle|caption|texttrack|timedtext|\/subs?\//i;
+  /\/color-lyrics\/v\d+\/track\/|\/api\/timedtext|[?&]fmt=(?:json3|srv[123]|vtt|ttml)|\.(?:vtt|srt|ttml|dfxp)(?:[?#]|$)|subtitle|caption|texttrack|timedtext|\/subs?\//i;
 const TYPE_HINT = /text\/vtt|ttml|dfxp|x-subrip|application\/x-subtitle/i;
 const BINARY_TYPE = /^(?:video|audio|image|font)\/|octet-stream|mp2t|mp4|webm|mpegurl/i;
 const MAX_BYTES = 8 * 1024 * 1024;
 
+/** YouTube Music lyrics arrive inside generic browse/next responses. */
+const YTM_LYRICS_URL = /^https:\/\/music\.youtube\.com\/youtubei\/v1\/(?:browse|next)/;
+
 export function isCaptionCandidate(url: string, contentType: string): boolean {
+  if (YTM_LYRICS_URL.test(url)) return true;
   if (BINARY_TYPE.test(contentType) && !TYPE_HINT.test(contentType)) return false;
   if (TYPE_HINT.test(contentType)) return true;
   if (URL_HINT.test(url)) return true;
@@ -34,6 +38,8 @@ function isForOtherYouTubeVideo(url: string): boolean {
 
 function emit(url: string, contentType: string, body: string): void {
   if (!body || body.length > MAX_BYTES || isForOtherYouTubeVideo(url)) return;
+  // Most YTM browse/next responses aren't lyrics; don't ship them across.
+  if (YTM_LYRICS_URL.test(url) && !body.includes('timedLyricsData')) return;
   const msg: CaptionPayloadMessage = { channel: CHANNEL, kind: 'caption', url, contentType, body };
   window.postMessage(msg, location.origin === 'null' ? '*' : location.origin);
 }
@@ -91,6 +97,34 @@ export function installCaptionSniffer(): void {
   };
 
   installYouTubeAutoFetch(origFetch);
+  installDetachedMediaRegistry();
+}
+
+/**
+ * Spotify (and YouTube Music on some paths) play through media elements that
+ * are never inserted into the document, so the isolated world can't find
+ * them. Park those in a hidden holder on play; playback is unaffected.
+ */
+function installDetachedMediaRegistry(): void {
+  if (location.hostname !== 'open.spotify.com' && location.hostname !== 'music.youtube.com') return;
+  const origPlay = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+    try {
+      if (!this.isConnected && document.documentElement) {
+        let holder = document.getElementById('__aegis_media');
+        if (!holder) {
+          holder = document.createElement('div');
+          holder.id = '__aegis_media';
+          holder.hidden = true;
+          document.documentElement.appendChild(holder);
+        }
+        holder.appendChild(this);
+      }
+    } catch {
+      /* never break playback */
+    }
+    return origPlay.call(this);
+  };
 }
 
 /**
@@ -106,12 +140,29 @@ function installYouTubeAutoFetch(origFetch: typeof fetch): void {
     const player = document.getElementById('movie_player') as (HTMLElement & { getPlayerResponse?: () => unknown }) | null;
     const resp = (player?.getPlayerResponse?.() ??
       (window as unknown as { ytInitialPlayerResponse?: unknown }).ytInitialPlayerResponse) as
-      | { videoDetails?: { videoId?: string }; captions?: { playerCaptionsTracklistRenderer?: { captionTracks?: Track[] } } }
+      | {
+          videoDetails?: { videoId?: string; title?: string; author?: string; lengthSeconds?: string; isLive?: boolean };
+          microformat?: { playerMicroformatRenderer?: { category?: string } };
+          captions?: { playerCaptionsTracklistRenderer?: { captionTracks?: Track[] } };
+        }
       | undefined;
-    const videoId = resp?.videoDetails?.videoId;
-    const tracks = resp?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
-    if (!videoId || videoId === lastVideo || !tracks?.length) return;
+    const details = resp?.videoDetails;
+    const videoId = details?.videoId;
+    if (!videoId || videoId === lastVideo) return;
     lastVideo = videoId;
+    const meta: MediaMetaMessage = {
+      channel: CHANNEL,
+      kind: 'media-meta',
+      videoId,
+      title: details.title ?? '',
+      author: details.author ?? '',
+      category: resp?.microformat?.playerMicroformatRenderer?.category ?? '',
+      lengthSeconds: Number(details.lengthSeconds ?? 0) || 0,
+      isLive: details.isLive === true,
+    };
+    window.postMessage(meta, location.origin);
+    const tracks = resp?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+    if (!tracks?.length) return;
     const lang = (navigator.language || 'en').slice(0, 2);
     const sameLang = tracks.filter((t) => t.languageCode?.startsWith(lang));
     const pick = sameLang.find((t) => t.kind === 'asr') ?? sameLang[0] ?? tracks[0]!;
