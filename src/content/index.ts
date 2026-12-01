@@ -1,6 +1,7 @@
 import { DEFAULT_SETTINGS, isHostAllowlisted, loadSettings, onSettingsChanged } from '../shared/settings';
 import type { Settings } from '../shared/types';
 import { CHANNEL } from './bridge';
+import { AudioShield } from './audio-shield';
 import { ImageShield } from './image-shield';
 import { BackgroundLink } from './link';
 
@@ -22,6 +23,8 @@ async function main(): Promise<void> {
   // otherwise elements parsed while settings load could paint unchecked.
   const images = new ImageShield(link, DEFAULT_SETTINGS);
   images.start();
+  const audio = new AudioShield(link, DEFAULT_SETTINGS);
+  audio.start();
 
   document.addEventListener(
     `${CHANNEL}:shadow`,
@@ -36,12 +39,16 @@ async function main(): Promise<void> {
   setOff(!isActive(settings));
   images.updateSettings(settings);
   images.setActive(isActive(settings));
+  audio.updateSettings(settings);
+  audio.setActive(isActive(settings));
 
   onSettingsChanged((s) => {
     settings = s;
     setOff(!isActive(s));
     images.updateSettings(s);
     images.setActive(isActive(s));
+    audio.updateSettings(s);
+    audio.setActive(isActive(s));
   });
 }
 

@@ -1,2 +1,126 @@
-/** Milestone 2 fills this in. */
-export function installCaptionSniffer(): void {}
+import { CHANNEL, type CaptionPayloadMessage } from './bridge';
+
+/**
+ * MAIN-world caption sniffer (SPEC.md Module D.1). Observes fetch/XHR
+ * responses without altering them and forwards caption-looking payloads to
+ * the isolated content script. Only clones responses that look like captions,
+ * so video segments are never copied.
+ */
+const URL_HINT =
+  /\/api\/timedtext|[?&]fmt=(?:json3|srv[123]|vtt|ttml)|\.(?:vtt|srt|ttml|dfxp)(?:[?#]|$)|subtitle|caption|texttrack|timedtext|\/subs?\//i;
+const TYPE_HINT = /text\/vtt|ttml|dfxp|x-subrip|application\/x-subtitle/i;
+const BINARY_TYPE = /^(?:video|audio|image|font)\/|octet-stream|mp2t|mp4|webm|mpegurl/i;
+const MAX_BYTES = 8 * 1024 * 1024;
+
+export function isCaptionCandidate(url: string, contentType: string): boolean {
+  if (BINARY_TYPE.test(contentType) && !TYPE_HINT.test(contentType)) return false;
+  if (TYPE_HINT.test(contentType)) return true;
+  if (URL_HINT.test(url)) return true;
+  // Netflix & co. serve TTML from opaque CDN paths, typed as generic XML.
+  return /\bxml\b/i.test(contentType) && /nflxvideo|nflxso|media-amazon|aiv-cdn|hulustream|dssott|bamgrid|disney/i.test(url);
+}
+
+/** YouTube: ignore caption fetches for other videos (hover previews, miniplayer). */
+function isForOtherYouTubeVideo(url: string): boolean {
+  if (!/youtube\.com$/.test(location.hostname)) return false;
+  try {
+    const v = new URL(url, location.href).searchParams.get('v');
+    const page = new URL(location.href).searchParams.get('v') ?? location.pathname.match(/\/shorts\/([\w-]+)/)?.[1];
+    return !!v && !!page && v !== page;
+  } catch {
+    return false;
+  }
+}
+
+function emit(url: string, contentType: string, body: string): void {
+  if (!body || body.length > MAX_BYTES || isForOtherYouTubeVideo(url)) return;
+  const msg: CaptionPayloadMessage = { channel: CHANNEL, kind: 'caption', url, contentType, body };
+  window.postMessage(msg, location.origin === 'null' ? '*' : location.origin);
+}
+
+export function installCaptionSniffer(): void {
+  const origFetch = window.fetch;
+  const patchedFetch = function (this: unknown, ...args: Parameters<typeof fetch>): Promise<Response> {
+    const p = origFetch.apply(this, args);
+    p.then((res) => {
+      try {
+        const url = res.url || (args[0] instanceof Request ? args[0].url : String(args[0]));
+        const type = res.headers.get('content-type') ?? '';
+        const len = Number(res.headers.get('content-length') ?? 0);
+        if (!res.ok || len > MAX_BYTES || !isCaptionCandidate(url, type)) return;
+        res
+          .clone()
+          .text()
+          .then((body) => emit(url, type, body))
+          .catch(() => undefined);
+      } catch {
+        /* never break the page */
+      }
+    }).catch(() => undefined);
+    return p;
+  };
+  // Keep the native-looking surface for sites that sniff fetch.toString().
+  Object.defineProperty(patchedFetch, 'name', { value: 'fetch' });
+  patchedFetch.toString = () => origFetch.toString();
+  window.fetch = patchedFetch as typeof fetch;
+
+  const urls = new WeakMap<XMLHttpRequest, string>();
+  const origOpen = XMLHttpRequest.prototype.open;
+  const origSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {
+    urls.set(this, String(url));
+    return (origOpen as (...a: unknown[]) => void).call(this, method, url, ...rest);
+  } as typeof XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.send = function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null) {
+    this.addEventListener('load', () => {
+      try {
+        const url = this.responseURL || urls.get(this) || '';
+        const type = this.getResponseHeader('content-type') ?? '';
+        if (this.status < 200 || this.status >= 300 || !isCaptionCandidate(url, type)) return;
+        const rt = this.responseType;
+        if (rt === '' || rt === 'text') emit(url, type, this.responseText);
+        else if (rt === 'json') emit(url, type, JSON.stringify(this.response));
+        else if (rt === 'arraybuffer' && this.response) emit(url, type, new TextDecoder().decode(this.response as ArrayBuffer));
+        else if (rt === 'document' && this.responseXML) emit(url, type, new XMLSerializer().serializeToString(this.responseXML));
+        else if (rt === 'blob' && this.response) void (this.response as Blob).text().then((t) => emit(url, type, t));
+      } catch {
+        /* ignore */
+      }
+    });
+    return origSend.call(this, body);
+  };
+
+  installYouTubeAutoFetch(origFetch);
+}
+
+/**
+ * YouTube only fetches captions when CC is on. Try to fetch the track list
+ * ourselves (json3 = per-word timing). YouTube may require a proof-of-origin
+ * token and return an empty body; then muting needs CC turned on.
+ */
+function installYouTubeAutoFetch(origFetch: typeof fetch): void {
+  if (!/(^|\.)youtube\.com$/.test(location.hostname)) return;
+  let lastVideo = '';
+  type Track = { baseUrl: string; languageCode?: string; kind?: string };
+  const tryFetch = () => {
+    const player = document.getElementById('movie_player') as (HTMLElement & { getPlayerResponse?: () => unknown }) | null;
+    const resp = (player?.getPlayerResponse?.() ??
+      (window as unknown as { ytInitialPlayerResponse?: unknown }).ytInitialPlayerResponse) as
+      | { videoDetails?: { videoId?: string }; captions?: { playerCaptionsTracklistRenderer?: { captionTracks?: Track[] } } }
+      | undefined;
+    const videoId = resp?.videoDetails?.videoId;
+    const tracks = resp?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+    if (!videoId || videoId === lastVideo || !tracks?.length) return;
+    lastVideo = videoId;
+    const lang = (navigator.language || 'en').slice(0, 2);
+    const sameLang = tracks.filter((t) => t.languageCode?.startsWith(lang));
+    const pick = sameLang.find((t) => t.kind === 'asr') ?? sameLang[0] ?? tracks[0]!;
+    const url = `${pick.baseUrl}&fmt=json3`;
+    origFetch(url, { credentials: 'include' })
+      .then((r) => (r.ok ? r.text() : ''))
+      .then((body) => body && emit(url, 'application/json', body))
+      .catch(() => undefined);
+  };
+  document.addEventListener('yt-navigate-finish', () => setTimeout(tryFetch, 500));
+  window.addEventListener('load', () => setTimeout(tryFetch, 1000));
+}
